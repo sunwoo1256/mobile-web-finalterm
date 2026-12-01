@@ -33,21 +33,21 @@
 
 ```
 ROOT/
-├── PhotoBlogServer/        # Django 서버 (manage.py 위치)
-│   ├── mysite/             #   settings, urls, wsgi
-│   ├── blog/               #   Post·Comment·Like 모델, REST API, 웹 템플릿, 테스트
-│   ├── api_test_engine/    #   API 검증 엔진 (공통평가 01)
+├── Edge_System/
+│   └── yolov5/                 # Edge 검출기 (ultralytics/yolov5 + 아래 파일 추가)
+│       ├── detect.py           #   검출 루프 — `# added` 주석 줄만 수정
+│       ├── changedetection.py  #   변화 감지 + 서버 업로드
+│       ├── tracking.py         #   편의 기능 1: 객체 추적 + 침입 구역
+│       ├── upload_queue.py     #   편의 기능 2: 오프라인 업로드 큐
+│       └── tests/test_edge_*.py#   편의 기능 테스트 102개
+├── Service_System/             # Django 서버 (manage.py 위치)
+│   ├── mysite/                 #   settings, urls, wsgi
+│   ├── blog/                   #   Post·Comment·Like 모델, REST API, 웹 템플릿, 테스트
+│   ├── api_test_engine/        #   API 검증 엔진 (공통평가 01)
 │   └── requirements.txt
-├── PhotoViewer/            # Android 앱 (package: com.example.imageviewdemo)
-├── YOLOv5/                 # Edge 검출기 (ultralytics/yolov5 + 아래 파일 추가)
-│   ├── detect.py           #   검출 루프 — `# added` 주석 줄만 수정
-│   ├── changedetection.py  #   변화 감지 + 서버 업로드
-│   ├── tracking.py         #   편의 기능 1: 객체 추적 + 침입 구역
-│   ├── upload_queue.py     #   편의 기능 2: 오프라인 업로드 큐
-│   └── tests/test_edge_*.py#   편의 기능 테스트 102개
+├── Client_System/              # Android 앱 PhotoViewer (package: com.example.imageviewdemo)
 ├── .gitignore
-├── README.md
-└── 모바일웹서비스 프로젝트_공통평가 02_수행 결과 보고서.docx
+└── README.md
 ```
 
 ## 실행 방법 (로컬)
@@ -57,7 +57,7 @@ Python **3.12 이상**이 필요하다 (Django 6.1). 아래 명령은 Windows Po
 ### 1. 서버
 
 ```powershell
-cd PhotoBlogServer
+cd Service_System
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
@@ -79,7 +79,7 @@ python manage.py runserver 0.0.0.0:8000
 ### 2. YOLOv5 검출기
 
 ```powershell
-cd YOLOv5
+cd Edge_System/yolov5
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
@@ -100,18 +100,18 @@ python detect.py --source 0               # 0 = 기본 웹캠
 
 ### 3. Android 앱
 
-1. `PhotoViewer/`를 Android Studio로 열고 실행한다 (compileSdk 34, minSdk 24).
+1. `Client_System/`를 Android Studio로 열고 실행한다 (compileSdk 34, minSdk 24).
 2. 로그인 화면에서 서버를 고르고 서버 계정으로 로그인한다.
    - 에뮬레이터 → 로컬: **로컬 서버** (`http://10.0.2.2:8000`)
    - 실기기 → 로컬: **직접 입력**에 `http://<PC IP>:8000` (서버는 `0.0.0.0:8000`, `DJANGO_ALLOWED_HOSTS` 설정)
    - 클라우드: **클라우드 서버** (`https://sunwoo.pythonanywhere.com`)
 3. 피드에 YOLO가 올린 검출 이미지가 최신순으로 표시된다.
 
-서버 주소 상수는 [`ApiConfig.java`](PhotoViewer/app/src/main/java/com/example/imageviewdemo/ApiConfig.java)의 `LOCAL_URL`, `CLOUD_URL` 한 곳에 있다. 로컬 HTTP는 [`network_security_config.xml`](PhotoViewer/app/src/main/res/xml/network_security_config.xml)에서 허용한다.
+서버 주소 상수는 [`ApiConfig.java`](Client_System/app/src/main/java/com/example/imageviewdemo/ApiConfig.java)의 `LOCAL_URL`, `CLOUD_URL` 한 곳에 있다. 로컬 HTTP는 [`network_security_config.xml`](Client_System/app/src/main/res/xml/network_security_config.xml)에서 허용한다.
 
 ## 검출기 코드 수정 (강의자료 p.8~11)
 
-[`changedetection.py`](YOLOv5/changedetection.py)의 `ChangeDetection` 클래스가 강의자료 로직을 구현한다.
+[`changedetection.py`](Edge_System/yolov5/changedetection.py)의 `ChangeDetection` 클래스가 강의자료 로직을 구현한다.
 
 - `__init__`: 클래스 수만큼 `result_prev = [0, ...]`, `/api-token-auth/`로 토큰 발급
 - `add()`: 이전 프레임 0 → 현재 1로 바뀐 클래스가 있으면 `title = 클래스명`, `text += 클래스명 + ", "` 후 전송
@@ -119,7 +119,7 @@ python detect.py --source 0               # 0 = 기본 웹캠
 
 강의자료 대비 바꾼 점: 접속 정보를 환경변수로 받음, `Authorization: Token` 헤더(DRF authtoken), 경로를 `pathlib`·`str()`로 처리, 시각은 `isoformat()` 문자열, 파일은 `with open`으로 닫음, 요청 실패가 검출 루프를 멈추지 않도록 예외 처리, 최신 YOLOv5의 `names`(dict)를 리스트로 변환.
 
-[`detect.py`](YOLOv5/detect.py)는 줄 번호가 아니라 위치를 기준으로 삽입했다 (강의자료의 줄 번호는 2022년 버전 기준).
+[`detect.py`](Edge_System/yolov5/detect.py)는 줄 번호가 아니라 위치를 기준으로 삽입했다 (강의자료의 줄 번호는 2022년 버전 기준).
 
 | 위치 | 추가한 줄 |
 |---|---|
@@ -135,7 +135,7 @@ python detect.py --source 0               # 0 = 기본 웹캠
 
 두 기능 모두 YOLO(Edge) 쪽에서 동작하며 서버·앱은 수정하지 않는다.
 
-### 기능 1. 침입 구역 기반 객체 추적 및 배회 감지 — [`tracking.py`](YOLOv5/tracking.py)
+### 기능 1. 침입 구역 기반 객체 추적 및 배회 감지 — [`tracking.py`](Edge_System/yolov5/tracking.py)
 
 **정의**: 영상 안에 다각형 침입 구역을 설정하고, 검출된 객체마다 고유 ID를 부여해 추적한다. 객체가 구역에 **진입**하거나 구역 안에 일정 시간 이상 **머무를(배회)** 때만 게시물을 등록한다.
 
@@ -169,7 +169,7 @@ python detect.py --source 0
 3. 5초 머물면 `[배회] person #1 (5s)`가 전송되고, 이후 계속 있어도 추가로 올라가지 않는다.
 4. 블로그 목록에서 진입·배회 게시물과 구역이 표시된 이미지를 확인한다.
 
-### 기능 2. 오프라인 업로드 큐 및 비동기 전송 — [`upload_queue.py`](YOLOv5/upload_queue.py)
+### 기능 2. 오프라인 업로드 큐 및 비동기 전송 — [`upload_queue.py`](Edge_System/yolov5/upload_queue.py)
 
 **정의**: 검출 결과(이미지·제목·본문·검출 시각)를 디스크 큐에 먼저 저장하고, 백그라운드 스레드가 서버로 전송한다. 서버·네트워크 장애 중에는 보관했다가 복구되면 자동으로 재전송한다.
 
@@ -203,16 +203,16 @@ python detect.py --source 0
 
 | 대상 | 개수 | 실행 |
 |---|---|---|
-| 편의 기능 1 — 추적·구역 (`test_edge_tracking.py`) | 44 | `YOLOv5`에서 `python -m unittest discover -s tests -p "test_edge_*.py" -v` |
+| 편의 기능 1 — 추적·구역 (`test_edge_tracking.py`) | 44 | `Edge_System/yolov5`에서 `python -m unittest discover -s tests -p "test_edge_*.py" -v` |
 | 편의 기능 2 — 업로드 큐 (`test_edge_upload_queue.py`) | 34 | ↑ 같은 명령 |
 | `ChangeDetection` 통합 (`test_edge_changedetection.py`) | 24 | ↑ 같은 명령 |
-| 서버 `blog` 앱 | 63 | `PhotoBlogServer`에서 `python manage.py test blog` |
-| API 검증 엔진 (공통평가 01) | 46 | `PhotoBlogServer/api_test_engine`에서 `..\venv\Scripts\python test_photoblog_api.py` |
+| 서버 `blog` 앱 | 63 | `Service_System`에서 `python manage.py test blog` |
+| API 검증 엔진 (공통평가 01) | 46 | `Service_System/api_test_engine`에서 `..\venv\Scripts\python test_photoblog_api.py` |
 
 편의 기능 테스트는 표준 `unittest`만 쓰고, 가짜 시계·가짜 HTTP 세션을 주입해 네트워크와 실제 시간 없이 결정적으로 실행된다. 커버리지: `tracking.py` 100%, `upload_queue.py` 100%, 전체 99%.
 
 ```powershell
-cd YOLOv5
+cd Edge_System/yolov5
 pip install coverage
 python -m coverage run --include="tracking.py,upload_queue.py,changedetection.py" -m unittest discover -s tests -p "test_edge_*.py"
 python -m coverage report -m
@@ -233,13 +233,13 @@ python -m coverage report -m
 ```bash
 git clone https://github.com/sunwoo1256/mobile-web-assignment02.git ~/PhotoBlogYOLO
 mkvirtualenv --python=python3.13 photoblogyolo     # 없으면 python3.12
-pip install -r ~/PhotoBlogYOLO/PhotoBlogServer/requirements.txt
+pip install -r ~/PhotoBlogYOLO/Service_System/requirements.txt
 ```
 
 **2. DB·계정·정적 파일**
 
 ```bash
-cd ~/PhotoBlogYOLO/PhotoBlogServer
+cd ~/PhotoBlogYOLO/Service_System
 python manage.py migrate
 python manage.py createsuperuser                   # 관리자, YOLO 업로드용 계정
 python manage.py collectstatic --noinput
@@ -248,7 +248,7 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 
 **3. Web 탭** — Manual configuration (이미 웹앱이 있으면 경로만 변경)
 
-- Source code / Working directory: `/home/<id>/PhotoBlogYOLO/PhotoBlogServer`
+- Source code / Working directory: `/home/<id>/PhotoBlogYOLO/Service_System`
 - Virtualenv: `/home/<id>/.virtualenvs/photoblogyolo`
 
 **4. WSGI 파일** — 전체를 아래로 교체
@@ -257,7 +257,7 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 import os
 import sys
 
-path = '/home/<id>/PhotoBlogYOLO/PhotoBlogServer'
+path = '/home/<id>/PhotoBlogYOLO/Service_System'
 if path not in sys.path:
     sys.path.insert(0, path)
 
@@ -273,8 +273,8 @@ application = get_wsgi_application()
 
 | URL | Directory |
 |---|---|
-| `/static/` | `/home/<id>/PhotoBlogYOLO/PhotoBlogServer/staticfiles` |
-| `/media/` | `/home/<id>/PhotoBlogYOLO/PhotoBlogServer/media` |
+| `/static/` | `/home/<id>/PhotoBlogYOLO/Service_System/staticfiles` |
+| `/media/` | `/home/<id>/PhotoBlogYOLO/Service_System/media` |
 
 **6. Reload** 후 `https://<id>.pythonanywhere.com/`, `/api_root/Post/` 확인. `ALLOWED_HOSTS`에는 `.pythonanywhere.com`이 이미 들어 있다.
 
@@ -283,7 +283,7 @@ application = get_wsgi_application()
 ```bash
 cd ~/PhotoBlogYOLO && git pull
 workon photoblogyolo
-cd PhotoBlogServer && python manage.py migrate && python manage.py collectstatic --noinput
+cd Service_System && python manage.py migrate && python manage.py collectstatic --noinput
 ```
 
 → Web 탭 **Reload**.
@@ -293,7 +293,7 @@ cd PhotoBlogServer && python manage.py migrate && python manage.py collectstatic
 로컬 PC(웹캠)에서 실행하고 전송 대상만 바꾼다. 로컬 서버는 켤 필요 없다.
 
 ```powershell
-cd YOLOv5
+cd Edge_System/yolov5
 venv\Scripts\activate
 $env:PHOTOBLOG_HOST = "https://sunwoo.pythonanywhere.com"
 $env:PHOTOBLOG_USERNAME = "yolo"

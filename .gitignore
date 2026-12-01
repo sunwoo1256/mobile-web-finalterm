@@ -12,10 +12,10 @@ htmlcov/
 .coverage
 
 # 업로드 미디어는 제외하되 default_error.png만 커밋 유지
-PhotoBlogServer/media/*
-!PhotoBlogServer/media/images/
-PhotoBlogServer/media/images/*
-!PhotoBlogServer/media/images/default_error.png
+Service_System/media/*
+!Service_System/media/images/
+Service_System/media/images/*
+!Service_System/media/images/default_error.png
 
 # ===== Android / Gradle =====
 .gradle/
@@ -35,7 +35,7 @@ Plan.md
 
 # ===== YOLOv5 =====
 *.pt
-YOLOv5/runs/
+Edge_System/yolov5/runs/
 
 # ===== 작업 도구 =====
 .claude/
@@ -46,4 +46,4 @@ TASK_*.md
 ~$*.docx
 
 # 편의 기능 2: 오프라인 업로드 큐
-YOLOv5/upload_queue/
+Edge_System/yolov5/upload_queue/

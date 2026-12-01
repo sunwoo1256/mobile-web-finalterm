@@ -31,14 +31,14 @@ socket_server/
 **Django 서버(runserver)를 먼저 끈다.** 같은 포트를 쓰기 때문에 앱 설정을 바꾸지 않고 그대로 요청을 받을 수 있다.
 
 ```powershell
-cd PhotoBlogServer\socket_server
+cd Service_System\socket_server
 ..\venv\Scripts\python socket_server.py          # 8000 포트
 ..\venv\Scripts\python socket_server.py 8001     # 다른 포트
 ```
 
 ```
 소켓 서버 실행: 0.0.0.0:8000  (에뮬레이터에서는 http://10.0.2.2:8000)
-요청 저장 위치: ...\PhotoBlogServer\socket_server\request
+요청 저장 위치: ...\Service_System\socket_server\request
 종료: Ctrl+C
 
 [127.0.0.1] GET /api_root/Post/ HTTP/1.1  (217 bytes) -> request\2026-10-16-02-42-03.bin
