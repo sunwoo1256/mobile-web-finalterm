@@ -15,6 +15,8 @@
   TRACK_MIN_HITS      트랙 확정에 필요한 연속 검출 프레임 수 (기본 3)
   TRACK_MAX_AGE       트랙을 유지할 최대 미검출 프레임 수 (기본 15)
   UPLOAD_QUEUE_DIR    업로드 큐 폴더 (기본 upload_queue)
+  HABIT_DEBUG         1이면 습관 측정 모드: 포즈 측정값을 화면·콘솔에 표시하고 게시하지 않는다 (habit.py)
+                      임계값 환경변수(YAW_THRESHOLD 등)는 habit.py 참고
 """
 
 import atexit
@@ -26,6 +28,7 @@ from datetime import datetime
 import cv2
 import requests
 
+from habit import DebugPrinter, HabitConfig, HabitJudge, PoseEstimator, draw_debug, phone_seen
 from tracking import Tracker, ZoneMonitor, draw_overlay, parse_zone
 from upload_queue import UploadQueue
 
@@ -41,7 +44,7 @@ class ChangeDetection:
     title = ""
     text = ""
 
-    def __init__(self, names, queue=None, clock=time.monotonic):
+    def __init__(self, names, queue=None, clock=time.monotonic, pose=None):
         env = os.environ
         self.HOST = env.get("PHOTOBLOG_HOST", "http://127.0.0.1:8000").rstrip("/")
         self.username = env.get("PHOTOBLOG_USERNAME", "")
@@ -73,6 +76,15 @@ class ChangeDetection:
             )
             self.monitor = ZoneMonitor(self.zone, loiter_sec=float(env.get("LOITER_SEC", "5")), clock=clock)
             log(f"구역 모드: zone={self.zone}, 대상={sorted(self.names[i] for i in self.track_ids)}")
+
+        # 습관 측정 모드 (HABIT_DEBUG=1): 임계값을 정하기 위해 측정값만 보여 주고 게시하지 않는다
+        self.habit_debug = env.get("HABIT_DEBUG", "") == "1"
+        if self.habit_debug:
+            self.habit_config = HabitConfig.from_env(env)
+            self.pose = pose or PoseEstimator(every_n=self.habit_config.pose_every_n)
+            self.judge = HabitJudge(self.habit_config, clock=clock)
+            self.debug_printer = DebugPrinter(clock=clock)
+            log(f"습관 측정 모드(HABIT_DEBUG): 게시하지 않음, 설정={self.habit_config}")
 
     def get_token(self):
         if not self.username or not self.password:
@@ -111,6 +123,11 @@ class ChangeDetection:
         self.title = ""
         self.text = ""
 
+        if self.habit_debug:
+            self.result_prev = detected_current[:]
+            self.show_habit_debug(detected_current, image)
+            return
+
         if self.zone is not None:
             self.result_prev = detected_current[:]
             if self.events:
@@ -133,6 +150,15 @@ class ChangeDetection:
 
         if change_flag == 1:
             self.send(save_dir, image)
+
+    def show_habit_debug(self, detected_current, image):
+        """포즈를 추정해 습관 판정값을 영상 위에 그리고 콘솔에 1초마다 출력한다"""
+        kp = self.pose(image)
+        reading = self.judge.update(kp, phone_seen(detected_current, self.names))
+        calib_left = self.judge.calibrator.remaining()
+        draw_debug(image, reading, self.habit_config, calib_left, kp)
+        self.debug_printer(reading, self.habit_config, calib_left)
+        return reading
 
     def send(self, save_dir, image):
         now = datetime.now()
