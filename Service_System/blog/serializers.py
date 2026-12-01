@@ -18,9 +18,10 @@ class PostSerializer(CurrentUserMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Post
-        # 앞의 7개는 기존 순서 유지(앱·검증 엔진 호환), 뒤는 편의 기능용
+        # 앞의 7개는 기존 순서 유지(앱·검증 엔진 호환), 그다음은 편의 기능용, 마지막은 인터뷰핏 F1
         fields = ('id', 'author', 'title', 'text', 'created_date', 'published_date', 'image',
-                  'author_name', 'view_count', 'like_count', 'comment_count', 'is_liked', 'is_mine')
+                  'author_name', 'view_count', 'like_count', 'comment_count', 'is_liked', 'is_mine',
+                  'habit_type', 'duration_sec')
         # author는 로그인한 사용자로 서버가 지정하고, 조회수는 상세 조회로만 증가한다
         read_only_fields = ('author', 'view_count')
 

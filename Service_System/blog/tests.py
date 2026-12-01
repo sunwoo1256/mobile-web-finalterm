@@ -62,7 +62,7 @@ class PostApiTest(TempMediaMixin, APITestCase):
         post = self.client.get(POSTS_URL).json()[0]
         self.assertEqual(list(post), ['id', 'author', 'title', 'text', 'created_date', 'published_date',
                                       'image', 'author_name', 'view_count', 'like_count',
-                                      'comment_count', 'is_liked', 'is_mine'])
+                                      'comment_count', 'is_liked', 'is_mine', 'habit_type', 'duration_sec'])
         self.assertTrue(post['image'].startswith('http://testserver/media/'))
 
     def test_multipart_post_creates_post_with_image(self):
@@ -120,6 +120,50 @@ class PostApiTest(TempMediaMixin, APITestCase):
         allow = self.client.get(POSTS_URL)['Allow']
         self.assertIn('GET', allow)
         self.assertIn('POST', allow)
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class HabitFieldTest(TempMediaMixin, APITestCase):
+    """F1: Edge가 습관 종류(habit_type)와 지속 시간(duration_sec)을 함께 게시한다"""
+
+    def setUp(self):
+        self.user = User.objects.create_user('sunwoo', password='pw-12345!')
+        self.client.force_authenticate(self.user)
+
+    def upload(self, **extra):
+        data = {'title': '[시선 이탈] 3.4s · 1234', 'text': '본문', 'image': make_image(), **extra}
+        return self.client.post(POSTS_URL, data, format='multipart')
+
+    def test_habit_post_saves_type_and_duration(self):
+        response = self.upload(habit_type='gaze_away', duration_sec='3.4')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.json()['habit_type'], 'gaze_away')
+        self.assertAlmostEqual(response.json()['duration_sec'], 3.4)
+        post = Post.objects.get(pk=response.json()['id'])
+        self.assertEqual((post.habit_type, post.duration_sec), ('gaze_away', 3.4))
+
+    def test_fields_are_optional_for_normal_posts(self):
+        # 기본 모드 게시물·앱 업로드는 기존처럼 두 필드 없이 올린다
+        response = self.upload()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.json()['habit_type'])
+        self.assertIsNone(response.json()['duration_sec'])
+
+    def test_unknown_habit_type_is_rejected(self):
+        response = self.upload(habit_type='sleeping')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('habit_type', response.json())
+
+    def test_negative_duration_is_rejected(self):
+        response = self.upload(habit_type='phone', duration_sec='-1')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('duration_sec', response.json())
+
+    def test_list_includes_habit_fields(self):
+        Post.objects.create(author=self.user, title='습관', text='t', published_date=timezone.now(),
+                            habit_type='head_down', duration_sec=5.0)
+        item = self.client.get(POSTS_URL).json()[0]
+        self.assertEqual((item['habit_type'], item['duration_sec']), ('head_down', 5.0))
 
 
 class OptionalPaginationTest(APITestCase):
