@@ -65,13 +65,17 @@ class UploadQueue:
 
     # ------------------------------------------------------------ 큐 조작
 
-    def put(self, title, text, created, image_bytes):
-        """항목을 디스크에 저장하고 전송 스레드를 깨운다. 저장된 메타데이터 파일 경로를 반환한다"""
+    def put(self, title, text, created, image_bytes, extra=None):
+        """항목을 디스크에 저장하고 전송 스레드를 깨운다. 저장된 메타데이터 파일 경로를 반환한다
+
+        extra: 함께 보낼 추가 폼 필드 (예: 습관 게시물의 habit_type, duration_sec)
+        """
         stem = f"{created:%Y%m%d-%H%M%S-%f}-{next(self._seq):04d}"
         image_path = self.dir / f"{stem}.jpg"
         meta_path = self.dir / f"{stem}.json"
         image_path.write_bytes(image_bytes)
-        meta = {"title": title, "text": text, "created_date": created.isoformat(), "image": image_path.name}
+        meta = {"title": title, "text": text, "created_date": created.isoformat(), "image": image_path.name,
+                "extra": extra or {}}
         # 메타데이터를 마지막에 원자적으로 만들어 '반쯤 쓰인 항목'이 전송되지 않게 한다
         tmp = meta_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
@@ -132,6 +136,7 @@ class UploadQueue:
             "text": meta["text"],
             "created_date": meta["created_date"],
             "published_date": meta["created_date"],
+            **meta.get("extra", {}),  # 이전 버전에서 저장한 항목에는 extra가 없다
         }
         headers = {"Authorization": "Token " + token, "Accept": "application/json"}
         try:

@@ -377,5 +377,41 @@ class BackgroundThreadTest(QueueTestCase):
         q.stop()
 
 
+
+class ExtraFieldsTest(QueueTestCase):
+    """인터뷰핏 F1: 습관 게시물은 habit_type·duration_sec를 함께 보낸다"""
+
+    def test_extra_fields_are_saved_and_sent(self):
+        q = self.make(FakeResponse(201))
+        meta_path = q.put("[시선 이탈] 3.2s · 1234", "본문", T0, b"x",
+                          extra={"habit_type": "gaze_away", "duration_sec": 3.2})
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        self.assertEqual(meta["extra"], {"habit_type": "gaze_away", "duration_sec": 3.2})
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(q.process_one(), SENT)
+        sent = self.session.calls[0]["data"]
+        self.assertEqual(sent["habit_type"], "gaze_away")
+        self.assertEqual(sent["duration_sec"], 3.2)
+        self.assertEqual(sent["title"], "[시선 이탈] 3.2s · 1234")
+
+    def test_without_extra_sends_only_basic_fields(self):
+        q = self.make(FakeResponse(201))
+        q.put("person", "person, ", T0, b"x")
+        with redirect_stdout(io.StringIO()):
+            q.process_one()
+        self.assertEqual(set(self.session.calls[0]["data"]), {"title", "text", "created_date", "published_date"})
+
+    def test_item_saved_by_old_version_is_still_sent(self):
+        # 이전 버전이 남긴 큐 항목(extra 없음)도 다음 실행 때 그대로 보낸다
+        self.dir.mkdir(parents=True)
+        (self.dir / "old.jpg").write_bytes(b"x")
+        (self.dir / "old.json").write_text(json.dumps(
+            {"title": "person", "text": "t", "created_date": T0.isoformat(), "image": "old.jpg"}), encoding="utf-8")
+        q = self.make(FakeResponse(201))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(q.process_one(), SENT)
+        self.assertEqual(self.session.calls[0]["data"]["title"], "person")
+
+
 if __name__ == "__main__":
     unittest.main()

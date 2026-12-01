@@ -27,8 +27,8 @@ class FakeQueue:
     def __init__(self):
         self.items = []
 
-    def put(self, title, text, created, image_bytes):
-        self.items.append({"title": title, "text": text, "created": created, "image": image_bytes})
+    def put(self, title, text, created, image_bytes, extra=None):
+        self.items.append({"title": title, "text": text, "created": created, "image": image_bytes, "extra": extra})
 
     def __len__(self):
         return len(self.items)

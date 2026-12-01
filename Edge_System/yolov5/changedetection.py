@@ -3,7 +3,9 @@
 
 기본 모드  : 강의자료 방식. 이전 프레임에 없던 클래스가 나타나면 전송한다.
 구역 모드  : ZONE 환경변수가 있으면 객체를 추적해 구역 '진입'/'배회' 이벤트만 전송한다 (tracking.py).
-전송은 두 모드 모두 디스크 업로드 큐 + 백그라운드 스레드로 처리한다 (upload_queue.py).
+습관 모드  : HABIT_MODE=1이면 비언어 습관이 HABIT_MIN_SEC 이상 이어진 순간만 전송한다 (habit.py, 인터뷰핏 F1).
+             이때는 기본 모드·구역 모드 게시를 하지 않는다.
+전송은 모든 모드에서 디스크 업로드 큐 + 백그라운드 스레드로 처리한다 (upload_queue.py).
 
 환경변수
   PHOTOBLOG_HOST      서버 주소 (기본 http://127.0.0.1:8000)
@@ -15,8 +17,10 @@
   TRACK_MIN_HITS      트랙 확정에 필요한 연속 검출 프레임 수 (기본 3)
   TRACK_MAX_AGE       트랙을 유지할 최대 미검출 프레임 수 (기본 15)
   UPLOAD_QUEUE_DIR    업로드 큐 폴더 (기본 upload_queue)
-  HABIT_DEBUG         1이면 습관 측정 모드: 포즈 측정값을 화면·콘솔에 표시하고 게시하지 않는다 (habit.py)
-                      임계값 환경변수(YAW_THRESHOLD 등)는 habit.py 참고
+  HABIT_MODE          1이면 습관 모드 (없으면 공통평가 02와 똑같이 동작)
+  HABIT_DEBUG         1이면 포즈 측정값을 화면·콘솔에 표시. HABIT_MODE 없이 쓰면 측정만 하고 게시하지 않는다
+  STUDENT_TAG         습관 게시물 제목 끝에 붙일 식별 문자열 (학번 뒤 4자리)
+                      임계값·시간 환경변수(YAW_THRESHOLD, HABIT_MIN_SEC 등)는 habit.py 참고
 """
 
 import atexit
@@ -28,7 +32,18 @@ from datetime import datetime
 import cv2
 import requests
 
-from habit import DebugPrinter, HabitConfig, HabitJudge, PoseEstimator, draw_debug, phone_seen
+from habit import (
+    HABIT_LABELS,
+    DebugPrinter,
+    HabitConfig,
+    HabitJudge,
+    HabitTracker,
+    PoseEstimator,
+    draw_debug,
+    draw_status,
+    draw_upload_label,
+    phone_seen,
+)
 from tracking import Tracker, ZoneMonitor, draw_overlay, parse_zone
 from upload_queue import UploadQueue
 
@@ -63,7 +78,12 @@ class ChangeDetection:
             atexit.register(queue.close)
         self.queue = queue
 
-        self.zone = parse_zone(env["ZONE"]) if env.get("ZONE", "").strip() else None
+        self.habit_mode = env.get("HABIT_MODE", "") == "1"
+        self.habit_debug = env.get("HABIT_DEBUG", "") == "1"
+        if self.habit_mode and env.get("ZONE", "").strip():
+            log("HABIT_MODE에서는 ZONE(구역 모드)을 쓰지 않습니다")
+        use_zone = env.get("ZONE", "").strip() and not self.habit_mode
+        self.zone = parse_zone(env["ZONE"]) if use_zone else None
         self.events = []
         if self.zone is not None:
             wanted = [c.strip() for c in env.get("TRACK_CLASSES", "person").split(",") if c.strip()]
@@ -77,14 +97,19 @@ class ChangeDetection:
             self.monitor = ZoneMonitor(self.zone, loiter_sec=float(env.get("LOITER_SEC", "5")), clock=clock)
             log(f"구역 모드: zone={self.zone}, 대상={sorted(self.names[i] for i in self.track_ids)}")
 
-        # 습관 측정 모드 (HABIT_DEBUG=1): 임계값을 정하기 위해 측정값만 보여 주고 게시하지 않는다
-        self.habit_debug = env.get("HABIT_DEBUG", "") == "1"
-        if self.habit_debug:
+        # 습관 모드(HABIT_MODE=1) / 측정 모드(HABIT_DEBUG=1만): 포즈를 추정해 습관을 판정한다
+        if self.habit_mode or self.habit_debug:
             self.habit_config = HabitConfig.from_env(env)
             self.pose = pose or PoseEstimator(every_n=self.habit_config.pose_every_n)
             self.judge = HabitJudge(self.habit_config, clock=clock)
             self.debug_printer = DebugPrinter(clock=clock)
-            log(f"습관 측정 모드(HABIT_DEBUG): 게시하지 않음, 설정={self.habit_config}")
+            self.tracker = HabitTracker(self.habit_config.min_sec, self.habit_config.reset_sec, clock=clock)
+            self.student_tag = env.get("STUDENT_TAG", "").strip()
+            if self.habit_mode:
+                log(f"습관 모드(HABIT_MODE): {self.habit_config.min_sec:g}초 이상 이어진 습관만 게시, "
+                    f"설정={self.habit_config}, STUDENT_TAG={self.student_tag or '(없음)'}")
+            else:
+                log(f"습관 측정 모드(HABIT_DEBUG): 게시하지 않음, 설정={self.habit_config}")
 
     def get_token(self):
         if not self.username or not self.password:
@@ -123,9 +148,9 @@ class ChangeDetection:
         self.title = ""
         self.text = ""
 
-        if self.habit_debug:
+        if self.habit_mode or self.habit_debug:
             self.result_prev = detected_current[:]
-            self.show_habit_debug(detected_current, image)
+            self.process_habits(detected_current, save_dir, image)
             return
 
         if self.zone is not None:
@@ -151,16 +176,48 @@ class ChangeDetection:
         if change_flag == 1:
             self.send(save_dir, image)
 
-    def show_habit_debug(self, detected_current, image):
-        """포즈를 추정해 습관 판정값을 영상 위에 그리고 콘솔에 1초마다 출력한다"""
+    def process_habits(self, detected_current, save_dir, image):
+        """포즈 추정 → 습관 판정 → (습관 모드) 지속 시간 상태 머신 → 확정된 습관만 게시"""
         kp = self.pose(image)
         reading = self.judge.update(kp, phone_seen(detected_current, self.names))
-        calib_left = self.judge.calibrator.remaining()
-        draw_debug(image, reading, self.habit_config, calib_left, kp)
-        self.debug_printer(reading, self.habit_config, calib_left, kp)
-        return reading
+        if self.habit_debug:
+            calib_left = self.judge.calibrator.remaining()
+            draw_debug(image, reading, self.habit_config, calib_left, kp)
+            self.debug_printer(reading, self.habit_config, calib_left, kp)
+        if not self.habit_mode:
+            return []
 
-    def send(self, save_dir, image):
+        events = self.tracker.update(reading.states, image)
+        for e in events:
+            self.log_habit_event(e)
+            if e.kind == "confirm":
+                self.send_habit(e, kp, save_dir)
+        draw_status(image, self.tracker)
+        return events
+
+    def log_habit_event(self, e):
+        """판정 과정을 시각과 함께 콘솔에 남긴다 (캡처 증빙용)"""
+        stamp = datetime.now().strftime("%H:%M:%S")
+        label = HABIT_LABELS[e.habit]
+        message = {
+            "start": "의심 시작",
+            "confirm": f"확정 {e.duration:.1f}s → 게시",
+            "cancel": f"정상 복귀 {e.duration:.1f}s (기준 {self.habit_config.min_sec:g}s 미만, 게시 안 함)",
+            "end": f"종료 (총 {e.duration:.1f}s)",
+        }[e.kind]
+        print(f"[Habit {stamp}] {label}: {message}", flush=True)
+
+    def send_habit(self, event, kp, save_dir):
+        """확정된 습관 하나를 게시한다. 제목 예: [시선 이탈] 3.4s · 1234"""
+        label = HABIT_LABELS[event.habit]
+        self.title = f"[{label}] {event.duration:.1f}s" + (f" · {self.student_tag}" if self.student_tag else "")
+        self.text = f"{label} 습관이 {event.duration:.1f}초 동안 이어졌습니다."
+        c = self.habit_config
+        image = draw_upload_label(event.frame, event.habit, event.duration, kp, c.kp_conf, c.wrist_conf)
+        extra = {"habit_type": event.habit, "duration_sec": round(event.duration, 1)}
+        self.send(save_dir, image, extra)
+
+    def send(self, save_dir, image, extra=None):
         now = datetime.now()
         save_path = (
             pathlib.Path(os.getcwd()) / save_dir / "detected" / str(now.year) / str(now.month) / str(now.day)
@@ -176,5 +233,5 @@ class ChangeDetection:
         if not ok:
             log("이미지 인코딩 실패로 전송 생략")
             return
-        self.queue.put(self.title, self.text, now, encoded.tobytes())
+        self.queue.put(self.title, self.text, now, encoded.tobytes(), extra=extra)
         log(f"큐에 추가: {self.title} ({len(self.queue)}건 대기)")

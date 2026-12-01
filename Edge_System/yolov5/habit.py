@@ -11,8 +11,10 @@
      yaw는 두 눈 사이 거리로, 나머지는 어깨 너비로 나눠 정규화한다 (카메라와의 거리가 달라도 같은 기준을 쓰기 위함)
   2) PitchCalibrator  시작 후 CALIB_SEC초 동안의 pitch_ratio 중앙값을 기준 자세로 잡는다
   3) HabitJudge       매 프레임 관절 좌표 → HabitReading (값 + 습관별 판정)
-  4) PoseEstimator    ultralytics YOLOv8-pose로 관절 좌표를 얻는다 (가장 큰 사람 1명)
-  5) draw_debug / DebugPrinter  HABIT_DEBUG=1일 때 화면·콘솔에 판정 과정을 표시한다
+  4) HabitTracker     습관별 정상 → 의심 → 확정 상태 머신. HABIT_MIN_SEC 이상 이어지면 한 번만 이벤트
+  5) PoseEstimator    ultralytics YOLOv8-pose로 관절 좌표를 얻는다 (가장 큰 사람 1명)
+  6) draw_debug / DebugPrinter  HABIT_DEBUG=1일 때 화면·콘솔에 측정값을 표시한다
+     draw_status / draw_upload_label  HABIT_MODE=1일 때 화면에 상태를, 업로드 이미지에 습관 이름을 그린다
 
 관절 좌표 kp는 (17, 3) 배열이다. 각 행은 [x, y, 신뢰도], 좌표는 픽셀, y는 아래로 갈수록 커진다.
 판정 결과는 True(습관), False(정상), None(필요한 관절이 안 보여 판정 불가) 중 하나다.
@@ -25,6 +27,8 @@
   WRIST_CONF     손목에만 쓰는 신뢰도 기준. 얼굴을 만지면 손목이 가려져 낮게 나온다 (기본 0.15)
   CALIB_SEC      기준 자세를 잡는 시간(초) (기본 3)
   POSE_EVERY_N   N 프레임마다 한 번 포즈 추론, 그 사이는 직전 결과 재사용 (기본 2)
+  HABIT_MIN_SEC  습관이 이 시간(초) 이상 이어지면 확정해 게시 (기본 3)
+  HABIT_RESET_SEC 정상이 이 시간(초) 이상 이어져야 습관이 끝난 것으로 본다 (기본 1)
 """
 
 import os
@@ -45,6 +49,8 @@ GAZE_AWAY, HEAD_DOWN, FACE_TOUCH, PHONE = "gaze_away", "head_down", "face_touch"
 HABITS = (GAZE_AWAY, HEAD_DOWN, FACE_TOUCH, PHONE)
 PROFILE_YAW = 1.0  # 한쪽 눈만 보일 때(옆얼굴) 쓰는 yaw 크기. YAW_THRESHOLD는 이보다 작아야 한다
 HABIT_LABELS = {GAZE_AWAY: "시선 이탈", HEAD_DOWN: "고개 숙임", FACE_TOUCH: "얼굴 만지기", PHONE: "휴대폰 보기"}
+# cv2.putText는 한글을 그리지 못해 영상 위에는 영문 이름을 쓴다
+HABIT_CODES = {GAZE_AWAY: "GAZE AWAY", HEAD_DOWN: "HEAD DOWN", FACE_TOUCH: "FACE TOUCH", PHONE: "PHONE"}
 
 
 @dataclass
@@ -56,6 +62,8 @@ class HabitConfig:
     wrist_conf: float = 0.15
     calib_sec: float = 3.0
     pose_every_n: int = 2
+    min_sec: float = 3.0
+    reset_sec: float = 1.0
 
     @classmethod
     def from_env(cls, env=None):
@@ -68,6 +76,8 @@ class HabitConfig:
             wrist_conf=float(env.get("WRIST_CONF", "0.15")),
             calib_sec=float(env.get("CALIB_SEC", "3")),
             pose_every_n=max(1, int(env.get("POSE_EVERY_N", "2"))),
+            min_sec=float(env.get("HABIT_MIN_SEC", "3")),
+            reset_sec=float(env.get("HABIT_RESET_SEC", "1")),
         )
 
 
@@ -250,6 +260,78 @@ class HabitJudge:
         return r
 
 
+# ---------------------------------------------------------------- 지속 시간 상태 머신
+
+NORMAL, SUSPECT, CONFIRMED = "normal", "suspect", "confirmed"
+
+
+@dataclass
+class HabitEvent:
+    """상태 변화 하나. 게시하는 것은 kind == "confirm"뿐이고 나머지는 콘솔 기록용이다
+
+    start   정상 → 의심 (습관이 보이기 시작)
+    confirm 의심 → 확정 (min_sec 이상 이어짐, 게시)
+    cancel  의심 → 정상 (min_sec 전에 끝남, 게시 안 함 = 예외 사례)
+    end     확정 → 정상 (확정된 습관이 끝남)
+    """
+
+    kind: str
+    habit: str
+    duration: float  # 습관이 보이기 시작한 뒤 지난 시간(초)
+    frame: object = None  # confirm일 때 그 순간의 영상
+
+
+class HabitTracker:
+    """습관별로 정상 → 의심 → 확정 상태를 관리한다.
+
+    - 습관이 보이면 의심 상태가 되고, min_sec 이상 이어지면 확정해 이벤트를 **한 번만** 만든다
+    - 정상(또는 판정 불가)이 reset_sec 이상 이어져야 습관이 끝난 것으로 보고 다시 셀 수 있다.
+      판정이 한두 프레임 깜빡여도(예: 휴대폰 검출이 프레임마다 켜졌다 꺼짐) 같은 습관을 여러 번 세지 않는다
+    - 시간은 clock으로 받아 테스트에서 가짜 시간을 쓸 수 있다 (tracking.ZoneMonitor와 같은 방식)
+    """
+
+    def __init__(self, min_sec=3.0, reset_sec=1.0, clock=time.monotonic):
+        self.min_sec = min_sec
+        self.reset_sec = reset_sec
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        """모든 습관을 정상으로 되돌린다 (연습 세션이 바뀔 때 사용)"""
+        self.state = {h: NORMAL for h in HABITS}
+        self.started = {h: None for h in HABITS}  # 습관이 보이기 시작한 시각
+        self.normal_since = {h: None for h in HABITS}  # 의심·확정 중 정상이 시작된 시각
+
+    def elapsed(self, habit):
+        """의심·확정 중인 습관이 이어진 시간(초). 정상이면 0"""
+        if self.started[habit] is None:
+            return 0.0
+        return self.clock() - self.started[habit]
+
+    def update(self, states, frame=None):
+        """states: {습관: True/False/None}. 이번 프레임에서 생긴 HabitEvent 목록을 돌려준다"""
+        now = self.clock()
+        events = []
+        for h in HABITS:
+            if states.get(h) is True:
+                self.normal_since[h] = None
+                if self.state[h] == NORMAL:
+                    self.state[h], self.started[h] = SUSPECT, now
+                    events.append(HabitEvent("start", h, 0.0))
+                elif self.state[h] == SUSPECT and now - self.started[h] >= self.min_sec:
+                    self.state[h] = CONFIRMED
+                    events.append(HabitEvent("confirm", h, now - self.started[h], frame))
+            elif self.state[h] != NORMAL:
+                # 정상 또는 판정 불가: reset_sec 이상 이어지면 습관이 끝난 것으로 본다
+                if self.normal_since[h] is None:
+                    self.normal_since[h] = now
+                if now - self.normal_since[h] >= self.reset_sec:
+                    kind = "end" if self.state[h] == CONFIRMED else "cancel"
+                    events.append(HabitEvent(kind, h, self.normal_since[h] - self.started[h]))
+                    self.state[h], self.started[h], self.normal_since[h] = NORMAL, None, None
+        return events
+
+
 # ---------------------------------------------------------------- 포즈 추정
 
 
@@ -354,6 +436,42 @@ def draw_debug(image, reading, config, calib_left, kp=None):
         color = (0, 0, 255) if is_habit else (255, 255, 255)
         cv2.putText(image, text, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
         y += th + 10
+
+
+def draw_status(image, tracker, waiting=None):
+    """습관 모드 화면 오른쪽 위: 시각과 습관별 상태(ok / ? 경과 / HABIT 경과)"""
+    lines = [datetime.now().strftime("HABIT MODE %H:%M:%S")]
+    if waiting:
+        lines.append(waiting)
+    for h in HABITS:
+        state = tracker.state[h]
+        if state == NORMAL:
+            lines.append(f"{HABIT_CODES[h]:<10} ok")
+        else:
+            mark = "?" if state == SUSPECT else "HABIT"
+            lines.append(f"{HABIT_CODES[h]:<10} {mark} {tracker.elapsed(h):.1f}s")
+    w = image.shape[1]
+    y = 20
+    for text in lines:
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        x = w - tw - 10
+        cv2.rectangle(image, (x - 4, y - th - 4), (x + tw + 4, y + 5), (0, 0, 0), -1)
+        color = (0, 0, 255) if "HABIT " in text and "MODE" not in text else (255, 255, 255)
+        cv2.putText(image, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+        y += th + 10
+
+
+def draw_upload_label(image, habit, duration, kp=None, min_conf=0.5, wrist_conf=None):
+    """업로드 이미지에 관절 점과 습관 이름·지속 시간을 크게 그린다 (원본은 바꾸지 않고 복사본을 돌려준다)"""
+    out = image.copy()
+    draw_keypoints(out, kp, min_conf, wrist_conf)
+    text = f"{HABIT_CODES[habit]} {duration:.1f}s"
+    scale = max(0.8, out.shape[1] / 640)
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)
+    y = out.shape[0] - 15
+    cv2.rectangle(out, (5, y - th - 10), (15 + tw, y + 8), (0, 0, 200), -1)
+    cv2.putText(out, text, (10, y), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), 2, cv2.LINE_AA)
+    return out
 
 
 class DebugPrinter:
