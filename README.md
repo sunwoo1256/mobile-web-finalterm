@@ -1,12 +1,16 @@
-# PhotoBlog YOLO — 침입자 감시 시스템
+# 인터뷰핏 (InterviewFit) — 모의면접 비언어 습관 코치
 
-모바일/웹서비스 프로젝트 공통평가 02 — Chapter 08. Django와 YOLO를 이용한 침입자 감시 시스템
+모바일/웹서비스 프로젝트 기말 프로젝트. 공통평가 02(Django와 YOLO를 이용한 침입자 감시 시스템)를 바탕으로 확장한다.
 
-- **Edge (YOLOv5)**: 웹캠 영상에서 객체를 검출하고, 새 객체가 나타나면 검출 이미지를 블로그 서버에 자동 업로드
-- **Server (Django + DRF)**: 토큰 인증 REST API로 검출 이미지를 게시물로 저장
-- **Client (Android, PhotoViewer)**: 서버의 검출 이미지 목록 조회
+웹캠으로 모의면접을 연습하는 동안 비언어 습관(시선 이탈, 고개 숙임, 얼굴 만지기, 휴대폰 보기)을 감지하고, 습관이 일정 시간 이상 이어진 순간만 사진으로 게시한다. 앱에서 연습 회차별 리포트와 개선 추이를 본다.
+
+- **Edge (`Edge_System/yolov5`)**: 웹캠 영상에서 객체를 검출해 블로그 서버에 자동 업로드
+- **Service (`Service_System`, Django + DRF)**: 토큰 인증 REST API로 검출 이미지를 게시물로 저장
+- **Client (`Client_System`, Android 앱 "인터뷰핏")**: 서버의 게시물 목록 조회
 - **배포**: https://sunwoo.pythonanywhere.com
-- **레포**: https://github.com/sunwoo1256/mobile-web-assignment02
+- **레포**: https://github.com/sunwoo1256/mobile-web-finalterm
+
+> 아래 내용은 공통평가 02 기준 설명이며, 기말 기능(F1~F3)을 구현하면서 갱신한다.
 
 ## 시스템 구성
 
@@ -206,7 +210,7 @@ python detect.py --source 0
 | 편의 기능 1 — 추적·구역 (`test_edge_tracking.py`) | 44 | `Edge_System/yolov5`에서 `python -m unittest discover -s tests -p "test_edge_*.py" -v` |
 | 편의 기능 2 — 업로드 큐 (`test_edge_upload_queue.py`) | 34 | ↑ 같은 명령 |
 | `ChangeDetection` 통합 (`test_edge_changedetection.py`) | 24 | ↑ 같은 명령 |
-| 서버 `blog` 앱 | 63 | `Service_System`에서 `python manage.py test blog` |
+| 서버 `blog` 앱 | 71 | `Service_System`에서 `python manage.py test blog` |
 | API 검증 엔진 (공통평가 01) | 46 | `Service_System/api_test_engine`에서 `..\venv\Scripts\python test_photoblog_api.py` |
 
 편의 기능 테스트는 표준 `unittest`만 쓰고, 가짜 시계·가짜 HTTP 세션을 주입해 네트워크와 실제 시간 없이 결정적으로 실행된다. 커버리지: `tracking.py` 100%, `upload_queue.py` 100%, 전체 99%.
@@ -323,7 +327,7 @@ python detect.py --source 0
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api-token-auth/` | `username`, `password` → `{"token", "user_id", "username"}` |
-| GET | `/api_root/Post/` | 게시물 목록 (최신순, `image`는 절대 URL) |
+| GET | `/api_root/Post/` | 게시물 목록 (최신순, `image`는 절대 URL). 기본은 배열, `?page=N`을 붙이면 `{"count", "next", "previous", "results"}` 형태로 10개씩 (`&page_size=`로 변경, 최대 100) |
 | POST | `/api_root/Post/` | 게시물 작성 (multipart: `title`, `text`, `image`, 선택 `created_date`·`published_date`). `author`는 로그인한 사용자로 자동 지정 |
 | GET | `/api_root/Post/<id>/` | 상세 (조회수 +1) |
 | PUT / PATCH / DELETE | `/api_root/Post/<id>/` | 수정·삭제 — 작성자만 |

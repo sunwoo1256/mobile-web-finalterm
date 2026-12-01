@@ -9,6 +9,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from .pagination import OptionalPageNumberPagination
 from .serializers import CommentSerializer, PostSerializer
 
 def post_list(request):
@@ -76,6 +77,7 @@ class BlogImages(viewsets.ModelViewSet):
     queryset = Post.objects.all()
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticated, IsAuthorOrReadOnly]
+    pagination_class = OptionalPageNumberPagination  # ?page= 가 있을 때만 페이지네이션
 
     def get_queryset(self):
         # 최신 글이 먼저 오도록 정렬하고, 좋아요·댓글 수는 한 번의 쿼리로 함께 센다

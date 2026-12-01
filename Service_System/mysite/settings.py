@@ -148,5 +148,6 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     # PAGE_SIZE는 페이지네이션 클래스 없이 무시되고 있었으므로 제거.
-    # 페이지네이션을 켜면 응답이 배열이 아니게 되어 앱의 JSON 파싱이 깨진다.
+    # 전역 페이지네이션을 켜면 응답이 배열이 아니게 되어 앱의 JSON 파싱이 깨진다.
+    # 게시물 목록은 ?page= 가 있을 때만 나누는 blog.pagination.OptionalPageNumberPagination을 쓴다.
 }

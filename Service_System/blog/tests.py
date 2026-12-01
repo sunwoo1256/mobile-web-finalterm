@@ -122,6 +122,58 @@ class PostApiTest(TempMediaMixin, APITestCase):
         self.assertIn('POST', allow)
 
 
+class OptionalPaginationTest(APITestCase):
+    """?page= 가 없으면 기존처럼 배열, 있으면 페이지네이션 응답"""
+
+    def setUp(self):
+        self.user = User.objects.create_user('sunwoo', password='pw-12345!')
+        self.client.force_authenticate(self.user)
+        now = timezone.now()
+        # 0번이 가장 오래된 글, 24번이 가장 최신 글 (목록은 최신순)
+        for i in range(25):
+            Post.objects.create(author=self.user, title=f'글 {i}', text='본문',
+                                published_date=now - timedelta(minutes=25 - i))
+
+    def test_without_page_returns_full_array(self):
+        response = self.client.get(POSTS_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(response.json(), list)
+        self.assertEqual(len(response.json()), 25)
+
+    def test_page_param_returns_paginated_object(self):
+        response = self.client.get(POSTS_URL, {'page': 1})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = response.json()
+        self.assertEqual(body['count'], 25)
+        self.assertEqual(len(body['results']), 10)
+        self.assertEqual(body['results'][0]['title'], '글 24')
+        self.assertIsNone(body['previous'])
+        self.assertIn('page=2', body['next'])
+
+    def test_last_page_has_remaining_items(self):
+        body = self.client.get(POSTS_URL, {'page': 3}).json()
+        self.assertEqual(len(body['results']), 5)
+        self.assertEqual(body['results'][-1]['title'], '글 0')
+        self.assertIsNone(body['next'])
+
+    def test_page_size_param_changes_page_length(self):
+        body = self.client.get(POSTS_URL, {'page': 1, 'page_size': 4}).json()
+        self.assertEqual(len(body['results']), 4)
+
+    def test_page_size_is_capped(self):
+        body = self.client.get(POSTS_URL, {'page': 1, 'page_size': 1000}).json()
+        self.assertEqual(len(body['results']), 25)  # 최대 100개까지라 25개 전부
+
+    def test_page_out_of_range_returns_404(self):
+        response = self.client.get(POSTS_URL, {'page': 99})
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_page_size_without_page_still_returns_array(self):
+        response = self.client.get(POSTS_URL, {'page_size': 4})
+        self.assertIsInstance(response.json(), list)
+        self.assertEqual(len(response.json()), 25)
+
+
 class TokenAuthTest(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('sunwoo', password='pw-12345!')
@@ -387,6 +439,11 @@ class WebViewTest(TempMediaMixin, TestCase):
 
     def login(self):
         self.client.login(username='sunwoo', password='pw-12345!')
+
+    def test_blog_title_is_interviewfit(self):
+        response = self.client.get(reverse('post_list'))
+        self.assertContains(response, '<title>InterviewFit</title>', html=False)
+        self.assertNotContains(response, 'Intruder Detection')
 
     def test_post_list_shows_only_published_posts(self):
         Post.objects.create(author=self.user, title='공개 글', text='t', published_date=timezone.now())
