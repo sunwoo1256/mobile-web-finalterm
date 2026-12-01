@@ -223,7 +223,7 @@ class HabitConfigTest(unittest.TestCase):
         c = HabitConfig.from_env({})
         self.assertEqual(
             (c.yaw_threshold, c.pitch_drop, c.touch_ratio, c.kp_conf, c.wrist_conf, c.calib_sec, c.pose_every_n),
-            (0.25, 0.3, 0.35, 0.5, 0.15, 3.0, 2),
+            (0.2, 0.3, 0.7, 0.5, 0.15, 3.0, 2),
         )
 
     def test_reads_env(self):
@@ -311,10 +311,10 @@ class HabitJudgeTest(unittest.TestCase):
         self.assertEqual(self.judge.update(make_kp(), phone=True).active(), [PHONE])
 
     def test_yaw_boundary(self):
-        # 임계값 0.25 '초과'일 때만 습관: 코 310 → 10 / 40 = 0.25는 정상, 310.2 → 0.255는 습관
+        # 임계값 0.2 '초과'일 때만 습관: 코 308 → 8 / 40 = 0.2는 정상, 308.2 → 0.205는 습관
         self.calibrate()
-        self.assertFalse(self.judge.update(make_kp(nose=(310, 200))).states[GAZE_AWAY])
-        self.assertTrue(self.judge.update(make_kp(nose=(310.2, 200))).states[GAZE_AWAY])
+        self.assertFalse(self.judge.update(make_kp(nose=(308, 200))).states[GAZE_AWAY])
+        self.assertTrue(self.judge.update(make_kp(nose=(308.2, 200))).states[GAZE_AWAY])
 
     def test_pitch_boundary(self):
         # 기준 0.5, PITCH_DROP 0.3 '이상'이면 습관: 0.35(감소 0.3)는 습관, 0.36(감소 0.28)은 정상
@@ -323,10 +323,10 @@ class HabitJudgeTest(unittest.TestCase):
         self.assertFalse(self.judge.update(make_kp(nose=(300, 228))).states[HEAD_DOWN])
 
     def test_touch_boundary(self):
-        # TOUCH_RATIO 0.35 '이하'면 습관: 거리 70(0.35)은 습관, 72(0.36)는 정상
+        # TOUCH_RATIO 0.7 '이하'면 습관: 거리 140(0.7)은 습관, 144(0.72)는 정상
         self.calibrate()
-        self.assertTrue(self.judge.update(make_kp(r_wrist=(300, 270))).states[FACE_TOUCH])
-        self.assertFalse(self.judge.update(make_kp(r_wrist=(300, 272))).states[FACE_TOUCH])
+        self.assertTrue(self.judge.update(make_kp(r_wrist=(300, 340))).states[FACE_TOUCH])
+        self.assertFalse(self.judge.update(make_kp(r_wrist=(300, 344))).states[FACE_TOUCH])
 
     def test_low_confidence_joints_are_undecidable(self):
         self.calibrate()

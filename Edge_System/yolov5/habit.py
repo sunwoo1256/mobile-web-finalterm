@@ -17,10 +17,10 @@
 관절 좌표 kp는 (17, 3) 배열이다. 각 행은 [x, y, 신뢰도], 좌표는 픽셀, y는 아래로 갈수록 커진다.
 판정 결과는 True(습관), False(정상), None(필요한 관절이 안 보여 판정 불가) 중 하나다.
 
-환경변수 (모두 기본값 있음, 본인 자세로 측정해 조정)
-  YAW_THRESHOLD  |yaw|가 이 값보다 크면 시선 이탈 (기본 0.25)
+환경변수 (모두 기본값 있음. 기본값은 HABIT_DEBUG=1 웹캠 측정으로 정함, 자세한 근거는 작업 기록 참고)
+  YAW_THRESHOLD  |yaw|가 이 값보다 크면 시선 이탈 (기본 0.2)
   PITCH_DROP     기준 대비 pitch 감소율이 이 값 이상이면 고개 숙임 (기본 0.3)
-  TOUCH_RATIO    손목–코 거리가 어깨 너비의 이 비율 이하면 얼굴 만지기 (기본 0.35)
+  TOUCH_RATIO    손목–코 거리가 어깨 너비의 이 비율 이하면 얼굴 만지기 (기본 0.7)
   KP_CONF        이 신뢰도 미만인 관절은 쓰지 않음 (기본 0.5)
   WRIST_CONF     손목에만 쓰는 신뢰도 기준. 얼굴을 만지면 손목이 가려져 낮게 나온다 (기본 0.15)
   CALIB_SEC      기준 자세를 잡는 시간(초) (기본 3)
@@ -49,9 +49,9 @@ HABIT_LABELS = {GAZE_AWAY: "시선 이탈", HEAD_DOWN: "고개 숙임", FACE_TOU
 
 @dataclass
 class HabitConfig:
-    yaw_threshold: float = 0.25
+    yaw_threshold: float = 0.2
     pitch_drop: float = 0.3
-    touch_ratio: float = 0.35
+    touch_ratio: float = 0.7
     kp_conf: float = 0.5
     wrist_conf: float = 0.15
     calib_sec: float = 3.0
@@ -61,9 +61,9 @@ class HabitConfig:
     def from_env(cls, env=None):
         env = os.environ if env is None else env
         return cls(
-            yaw_threshold=float(env.get("YAW_THRESHOLD", "0.25")),
+            yaw_threshold=float(env.get("YAW_THRESHOLD", "0.2")),
             pitch_drop=float(env.get("PITCH_DROP", "0.3")),
-            touch_ratio=float(env.get("TOUCH_RATIO", "0.35")),
+            touch_ratio=float(env.get("TOUCH_RATIO", "0.7")),
             kp_conf=float(env.get("KP_CONF", "0.5")),
             wrist_conf=float(env.get("WRIST_CONF", "0.15")),
             calib_sec=float(env.get("CALIB_SEC", "3")),
