@@ -3,12 +3,12 @@
 
 구성
   1) 판정 함수 (순수 함수, 모델 없이 테스트 가능)
-       head_yaw()     코가 귀(없으면 눈) 중간점에서 가로로 얼마나 벗어났는지 → 시선 이탈
+       head_yaw()     코가 눈 중간점에서 가로로 얼마나 벗어났는지 (눈 사이 거리로 나눔) → 시선 이탈
        pitch_ratio()  코가 어깨 중간점보다 얼마나 위에 있는지
        head_pitch()   기준 자세 대비 pitch_ratio가 줄어든 비율 → 고개 숙임
        face_touch()   손목과 코 사이 거리 → 얼굴 만지기
        phone_seen()   YOLOv5 검출 결과에 cell phone이 있는지 → 휴대폰 보기
-     모든 값은 어깨 너비로 나눠 정규화한다 (카메라와의 거리가 달라도 같은 기준을 쓰기 위함)
+     yaw는 두 눈 사이 거리로, 나머지는 어깨 너비로 나눠 정규화한다 (카메라와의 거리가 달라도 같은 기준을 쓰기 위함)
   2) PitchCalibrator  시작 후 CALIB_SEC초 동안의 pitch_ratio 중앙값을 기준 자세로 잡는다
   3) HabitJudge       매 프레임 관절 좌표 → HabitReading (값 + 습관별 판정)
   4) PoseEstimator    ultralytics YOLOv8-pose로 관절 좌표를 얻는다 (가장 큰 사람 1명)
@@ -22,6 +22,7 @@
   PITCH_DROP     기준 대비 pitch 감소율이 이 값 이상이면 고개 숙임 (기본 0.3)
   TOUCH_RATIO    손목–코 거리가 어깨 너비의 이 비율 이하면 얼굴 만지기 (기본 0.35)
   KP_CONF        이 신뢰도 미만인 관절은 쓰지 않음 (기본 0.5)
+  WRIST_CONF     손목에만 쓰는 신뢰도 기준. 얼굴을 만지면 손목이 가려져 낮게 나온다 (기본 0.15)
   CALIB_SEC      기준 자세를 잡는 시간(초) (기본 3)
   POSE_EVERY_N   N 프레임마다 한 번 포즈 추론, 그 사이는 직전 결과 재사용 (기본 2)
 """
@@ -51,6 +52,7 @@ class HabitConfig:
     pitch_drop: float = 0.3
     touch_ratio: float = 0.35
     kp_conf: float = 0.5
+    wrist_conf: float = 0.15
     calib_sec: float = 3.0
     pose_every_n: int = 2
 
@@ -62,6 +64,7 @@ class HabitConfig:
             pitch_drop=float(env.get("PITCH_DROP", "0.3")),
             touch_ratio=float(env.get("TOUCH_RATIO", "0.35")),
             kp_conf=float(env.get("KP_CONF", "0.5")),
+            wrist_conf=float(env.get("WRIST_CONF", "0.15")),
             calib_sec=float(env.get("CALIB_SEC", "3")),
             pose_every_n=max(1, int(env.get("POSE_EVERY_N", "2"))),
         )
@@ -98,16 +101,20 @@ def shoulder_width(kp, min_conf=0.5):
 
 
 def head_yaw(kp, min_conf=0.5):
-    """(코 x − 귀 중간점 x) / 어깨 너비. 귀가 둘 다 안 보이면 눈 중간점을 쓴다.
+    """(코 x − 눈 중간점 x) / 두 눈 사이 가로 거리.
 
     정면이면 0 근처, 고개를 좌우로 돌리면 절댓값이 커진다 (부호는 방향).
+    고개를 돌리면 코가 눈 중간점에서 옆으로 나오고(분자 증가) 두 눈 사이 거리는 좁아져서(분모 감소)
+    작은 회전에도 값이 크게 변한다. 귀는 고개를 돌리면 반대쪽이 가려져 쓰지 않는다 (측정 기록 참고).
     """
     nose = point(kp, NOSE, min_conf)
-    ref = midpoint(kp, L_EAR, R_EAR, min_conf) or midpoint(kp, L_EYE, R_EYE, min_conf)
-    width = shoulder_width(kp, min_conf)
-    if nose is None or ref is None or width is None:
+    le, re = point(kp, L_EYE, min_conf), point(kp, R_EYE, min_conf)
+    if nose is None or le is None or re is None:
         return None
-    return (nose[0] - ref[0]) / width
+    eye_dist = abs(le[0] - re[0])
+    if eye_dist == 0:
+        return None
+    return (nose[0] - (le[0] + re[0]) / 2) / eye_dist
 
 
 def pitch_ratio(kp, min_conf=0.5):
@@ -131,11 +138,15 @@ def head_pitch(kp, baseline, min_conf=0.5):
     return (baseline - ratio) / baseline
 
 
-def face_touch(kp, min_conf=0.5):
-    """보이는 손목 중 코와 가장 가까운 거리 / 어깨 너비. 손이 얼굴에 가까울수록 작다"""
+def face_touch(kp, min_conf=0.5, wrist_conf=None):
+    """보이는 손목 중 코와 가장 가까운 거리 / 어깨 너비. 손이 얼굴에 가까울수록 작다.
+
+    손이 얼굴에 닿으면 손목이 가려져 신뢰도가 낮게 나오므로 손목에는 따로 낮은 기준(wrist_conf)을 쓴다.
+    """
+    wrist_conf = min_conf if wrist_conf is None else wrist_conf
     nose = point(kp, NOSE, min_conf)
     width = shoulder_width(kp, min_conf)
-    wrists = [w for w in (point(kp, L_WRIST, min_conf), point(kp, R_WRIST, min_conf)) if w is not None]
+    wrists = [w for w in (point(kp, L_WRIST, wrist_conf), point(kp, R_WRIST, wrist_conf)) if w is not None]
     if nose is None or width is None or not wrists:
         return None
     return min(((w[0] - nose[0]) ** 2 + (w[1] - nose[1]) ** 2) ** 0.5 for w in wrists) / width
@@ -220,7 +231,7 @@ class HabitJudge:
             yaw=head_yaw(kp, c.kp_conf),
             pitch=ratio,
             pitch_drop=head_pitch(kp, self.calibrator.baseline, c.kp_conf),
-            touch=face_touch(kp, c.kp_conf),
+            touch=face_touch(kp, c.kp_conf, c.wrist_conf),
             baseline=self.calibrator.baseline,
         )
         r.states = {
@@ -312,19 +323,21 @@ def debug_lines(reading, config, calib_left, kp=None):
     ]
 
 
-def draw_keypoints(image, kp, min_conf):
+def draw_keypoints(image, kp, min_conf, wrist_conf=None):
     """판정에 쓰는 관절만 점으로 그린다 (초록: 사용, 회색: 신뢰도 부족)"""
     if kp is None:
         return
-    for idx in (NOSE, L_EYE, R_EYE, L_EAR, R_EAR, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST):
+    wrist_conf = min_conf if wrist_conf is None else wrist_conf
+    for idx in (NOSE, L_EYE, R_EYE, L_SHOULDER, R_SHOULDER, L_WRIST, R_WRIST):
         x, y, conf = kp[idx]
-        color = (0, 220, 0) if conf >= min_conf else (150, 150, 150)
+        need = wrist_conf if idx in (L_WRIST, R_WRIST) else min_conf
+        color = (0, 220, 0) if conf >= need else (150, 150, 150)
         cv2.circle(image, (int(x), int(y)), 4, color, -1)
 
 
 def draw_debug(image, reading, config, calib_left, kp=None):
     """화면 왼쪽 위에 시각과 측정값을 그린다. 습관으로 판정된 줄은 빨간색"""
-    draw_keypoints(image, kp, config.kp_conf)
+    draw_keypoints(image, kp, config.kp_conf, config.wrist_conf)
     lines = [datetime.now().strftime("%H:%M:%S")] + debug_lines(reading, config, calib_left, kp)
     flags = [False] + [reading.states.get(h) for h in HABITS] + [False]
     y = 20

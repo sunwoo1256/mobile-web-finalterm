@@ -5,7 +5,7 @@
 기준 자세 (픽셀 좌표, y는 아래로 증가)
   어깨: (200, 300) ~ (400, 300)  → 어깨 너비 200, 어깨 중간점 (300, 300)
   코:   (300, 200)               → pitch_ratio = (300 - 200) / 200 = 0.5
-  귀:   (260, 190), (340, 190)   → 귀 중간점 x = 300 → yaw = 0
+  눈:   (280, 190), (320, 190)   → 눈 중간점 x = 300, 두 눈 사이 40 → yaw = (300 - 300) / 40 = 0
   손목: (220, 500), (380, 500)   → 코와의 거리가 멀다
 """
 
@@ -108,23 +108,30 @@ class HeadYawTest(unittest.TestCase):
         self.assertAlmostEqual(head_yaw(make_kp()), 0.0)
 
     def test_turning_head_moves_nose_sideways(self):
-        # 코가 귀 중간점에서 오른쪽으로 60px → 60 / 200 = 0.3
-        self.assertAlmostEqual(head_yaw(make_kp(nose=(360, 200))), 0.3)
-        self.assertAlmostEqual(head_yaw(make_kp(nose=(240, 200))), -0.3)
+        # 코가 눈 중간점에서 오른쪽으로 12px → 12 / 40 = 0.3
+        self.assertAlmostEqual(head_yaw(make_kp(nose=(312, 200))), 0.3)
+        self.assertAlmostEqual(head_yaw(make_kp(nose=(288, 200))), -0.3)
 
-    def test_falls_back_to_eyes_when_an_ear_is_hidden(self):
-        # 귀 하나가 안 보이면 눈 중간점(300) 기준
-        kp = make_kp(r_ear=None, l_eye=(290, 190), r_eye=(330, 190))  # 눈 중간점 310
-        self.assertAlmostEqual(head_yaw(kp), (300 - 310) / 200)
+    def test_turning_narrows_eye_distance(self):
+        # 고개를 돌리면 두 눈 사이가 좁아진다: 눈 (290, 310) → 중간점 300, 거리 20, 코 312 → 12 / 20 = 0.6
+        self.assertAlmostEqual(head_yaw(make_kp(nose=(312, 200), l_eye=(290, 190), r_eye=(310, 190))), 0.6)
 
-    def test_ears_and_eyes_missing_is_undecidable(self):
-        self.assertIsNone(head_yaw(make_kp(l_ear=None, r_eye=None)))
+    def test_ears_are_not_needed(self):
+        # 고개를 돌리면 반대쪽 귀가 가려진다 (측정에서 신뢰도 0.00) → 귀 없이도 판정
+        self.assertAlmostEqual(head_yaw(make_kp(nose=(312, 200), l_ear=None, r_ear=None)), 0.3)
+
+    def test_shoulders_are_not_needed(self):
+        # 휴대폰을 든 팔이 어깨를 가려도 판정 (측정에서 어깨 신뢰도 0.40)
+        self.assertAlmostEqual(head_yaw(make_kp(r_shoulder=None)), 0.0)
+
+    def test_eye_missing_is_undecidable(self):
+        self.assertIsNone(head_yaw(make_kp(r_eye=None)))
 
     def test_nose_missing_is_undecidable(self):
         self.assertIsNone(head_yaw(make_kp(nose=None)))
 
-    def test_shoulders_missing_is_undecidable(self):
-        self.assertIsNone(head_yaw(make_kp(r_shoulder=None)))
+    def test_zero_eye_distance_is_undecidable(self):
+        self.assertIsNone(head_yaw(make_kp(l_eye=(300, 190), r_eye=(300, 190))))
 
 
 class HeadPitchTest(unittest.TestCase):
@@ -170,6 +177,19 @@ class FaceTouchTest(unittest.TestCase):
     def test_nose_missing_is_undecidable(self):
         self.assertIsNone(face_touch(make_kp(nose=None)))
 
+    def test_wrist_uses_its_own_confidence(self):
+        # 얼굴을 만지면 손목이 가려져 신뢰도가 낮다 (측정에서 0.16 ~ 0.45)
+        kp = make_kp(l_wrist=None, r_wrist=(300, 240))
+        kp[habit.R_WRIST][2] = 0.2
+        self.assertIsNone(face_touch(kp, min_conf=0.5))
+        self.assertAlmostEqual(face_touch(kp, min_conf=0.5, wrist_conf=0.15), 0.2)
+        self.assertIsNone(face_touch(kp, min_conf=0.5, wrist_conf=0.25))
+
+    def test_wrist_conf_does_not_lower_other_joints(self):
+        kp = make_kp()
+        kp[habit.NOSE][2] = 0.3
+        self.assertIsNone(face_touch(kp, min_conf=0.5, wrist_conf=0.15))
+
 
 class PhoneSeenTest(unittest.TestCase):
     NAMES = ["person", "cell phone", "cup"]
@@ -188,17 +208,17 @@ class HabitConfigTest(unittest.TestCase):
     def test_defaults(self):
         c = HabitConfig.from_env({})
         self.assertEqual(
-            (c.yaw_threshold, c.pitch_drop, c.touch_ratio, c.kp_conf, c.calib_sec, c.pose_every_n),
-            (0.25, 0.3, 0.35, 0.5, 3.0, 2),
+            (c.yaw_threshold, c.pitch_drop, c.touch_ratio, c.kp_conf, c.wrist_conf, c.calib_sec, c.pose_every_n),
+            (0.25, 0.3, 0.35, 0.5, 0.15, 3.0, 2),
         )
 
     def test_reads_env(self):
         env = {"YAW_THRESHOLD": "0.4", "PITCH_DROP": "0.2", "TOUCH_RATIO": "0.5",
-               "KP_CONF": "0.3", "CALIB_SEC": "5", "POSE_EVERY_N": "3"}
+               "KP_CONF": "0.3", "WRIST_CONF": "0.1", "CALIB_SEC": "5", "POSE_EVERY_N": "3"}
         c = HabitConfig.from_env(env)
         self.assertEqual(
-            (c.yaw_threshold, c.pitch_drop, c.touch_ratio, c.kp_conf, c.calib_sec, c.pose_every_n),
-            (0.4, 0.2, 0.5, 0.3, 5.0, 3),
+            (c.yaw_threshold, c.pitch_drop, c.touch_ratio, c.kp_conf, c.wrist_conf, c.calib_sec, c.pose_every_n),
+            (0.4, 0.2, 0.5, 0.3, 0.1, 5.0, 3),
         )
 
     def test_pose_every_n_is_at_least_one(self):
@@ -273,10 +293,10 @@ class HabitJudgeTest(unittest.TestCase):
         self.assertEqual(self.judge.update(make_kp(), phone=True).active(), [PHONE])
 
     def test_yaw_boundary(self):
-        # 임계값 0.25 '초과'일 때만 습관: 0.25는 정상, 0.255는 습관
+        # 임계값 0.25 '초과'일 때만 습관: 코 310 → 10 / 40 = 0.25는 정상, 310.2 → 0.255는 습관
         self.calibrate()
-        self.assertFalse(self.judge.update(make_kp(nose=(350, 200))).states[GAZE_AWAY])
-        self.assertTrue(self.judge.update(make_kp(nose=(351, 200))).states[GAZE_AWAY])
+        self.assertFalse(self.judge.update(make_kp(nose=(310, 200))).states[GAZE_AWAY])
+        self.assertTrue(self.judge.update(make_kp(nose=(310.2, 200))).states[GAZE_AWAY])
 
     def test_pitch_boundary(self):
         # 기준 0.5, PITCH_DROP 0.3 '이상'이면 습관: 0.35(감소 0.3)는 습관, 0.36(감소 0.28)은 정상
@@ -306,7 +326,7 @@ class HabitJudgeTest(unittest.TestCase):
 
     def test_custom_threshold(self):
         judge = HabitJudge(HabitConfig(yaw_threshold=0.4, calib_sec=0), clock=self.clock)
-        self.assertFalse(judge.update(make_kp(nose=(360, 200))).states[GAZE_AWAY])  # 0.3 < 0.4
+        self.assertFalse(judge.update(make_kp(nose=(312, 200))).states[GAZE_AWAY])  # 0.3 < 0.4
 
     def test_reset_recalibrates(self):
         self.calibrate()
@@ -381,7 +401,7 @@ class DebugOutputTest(unittest.TestCase):
         self.config = HabitConfig()
         self.clock = FakeClock()
         judge = HabitJudge(self.config, clock=self.clock)
-        self.reading = judge.update(make_kp(nose=(360, 200)))
+        self.reading = judge.update(make_kp(nose=(312, 200)))
 
     def test_lines_show_values_and_states(self):
         lines = debug_lines(self.reading, self.config, calib_left=2.5)
