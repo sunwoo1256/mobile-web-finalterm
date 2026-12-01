@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">PhotoBlog</string>
-    <string name="app_tagline">사진으로 기록하는 나의 블로그</string>
+    <string name="app_name">인터뷰핏</string>
+    <string name="app_tagline">모의면접 습관을 기록하고 돌아보기</string>
 
     <!-- 로그인 -->
     <string name="login_title">로그인</string>
