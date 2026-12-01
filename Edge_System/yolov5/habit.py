@@ -43,6 +43,7 @@ L_WRIST, R_WRIST = 9, 10
 # 습관 종류 (서버 Post.habit_type choices와 같은 값을 쓴다)
 GAZE_AWAY, HEAD_DOWN, FACE_TOUCH, PHONE = "gaze_away", "head_down", "face_touch", "phone"
 HABITS = (GAZE_AWAY, HEAD_DOWN, FACE_TOUCH, PHONE)
+PROFILE_YAW = 1.0  # 한쪽 눈만 보일 때(옆얼굴) 쓰는 yaw 크기. YAW_THRESHOLD는 이보다 작아야 한다
 HABIT_LABELS = {GAZE_AWAY: "시선 이탈", HEAD_DOWN: "고개 숙임", FACE_TOUCH: "얼굴 만지기", PHONE: "휴대폰 보기"}
 
 
@@ -106,11 +107,17 @@ def head_yaw(kp, min_conf=0.5):
     정면이면 0 근처, 고개를 좌우로 돌리면 절댓값이 커진다 (부호는 방향).
     고개를 돌리면 코가 눈 중간점에서 옆으로 나오고(분자 증가) 두 눈 사이 거리는 좁아져서(분모 감소)
     작은 회전에도 값이 크게 변한다. 귀는 고개를 돌리면 반대쪽이 가려져 쓰지 않는다 (측정 기록 참고).
+
+    고개를 크게 돌리면 먼 쪽 눈까지 가려진다. 코와 한쪽 눈만 보이면 옆얼굴로 보고 ±PROFILE_YAW를 돌려준다.
+    부호는 코가 보이는 눈의 어느 쪽에 있는지로 정한다 (위 식과 같은 방향).
     """
     nose = point(kp, NOSE, min_conf)
     le, re = point(kp, L_EYE, min_conf), point(kp, R_EYE, min_conf)
-    if nose is None or le is None or re is None:
+    if nose is None or (le is None and re is None):
         return None
+    if le is None or re is None:
+        eye = le or re
+        return PROFILE_YAW if nose[0] > eye[0] else -PROFILE_YAW
     eye_dist = abs(le[0] - re[0])
     if eye_dist == 0:
         return None

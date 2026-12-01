@@ -124,8 +124,22 @@ class HeadYawTest(unittest.TestCase):
         # 휴대폰을 든 팔이 어깨를 가려도 판정 (측정에서 어깨 신뢰도 0.40)
         self.assertAlmostEqual(head_yaw(make_kp(r_shoulder=None)), 0.0)
 
-    def test_eye_missing_is_undecidable(self):
-        self.assertIsNone(head_yaw(make_kp(r_eye=None)))
+    def test_one_eye_hidden_is_profile(self):
+        # 크게 돌리면 코가 움직이는 쪽의 눈이 가려진다 (측정에서 신뢰도 0.15 ~ 0.37) → 옆얼굴로 보고 ±1.0
+        # 이 좌표에서 화면 오른쪽(x=320) 눈은 r_eye. 코가 오른쪽(+)으로 가면 r_eye가 가려진다
+        self.assertEqual(head_yaw(make_kp(r_eye=None, nose=(312, 200))), habit.PROFILE_YAW)
+        self.assertEqual(head_yaw(make_kp(l_eye=None, nose=(288, 200))), -habit.PROFILE_YAW)
+
+    def test_profile_sign_matches_turn_direction(self):
+        # 오른쪽으로 돌리는 중 (+0.3) → 더 돌려서 오른쪽 눈이 가려져도 + 유지
+        self.assertGreater(head_yaw(make_kp(nose=(312, 200))), 0)
+        self.assertGreater(head_yaw(make_kp(nose=(318, 200), r_eye=None)), 0)
+        # 왼쪽도 같은 방식
+        self.assertLess(head_yaw(make_kp(nose=(288, 200))), 0)
+        self.assertLess(head_yaw(make_kp(nose=(282, 200), l_eye=None)), 0)
+
+    def test_both_eyes_missing_is_undecidable(self):
+        self.assertIsNone(head_yaw(make_kp(l_eye=None, r_eye=None)))
 
     def test_nose_missing_is_undecidable(self):
         self.assertIsNone(head_yaw(make_kp(nose=None)))
@@ -284,6 +298,10 @@ class HabitJudgeTest(unittest.TestCase):
         r = self.judge.update(make_kp(nose=(300, 260)))
         self.assertIsNone(r.states[HEAD_DOWN])
         self.assertFalse(r.states[GAZE_AWAY])
+
+    def test_profile_face_is_gaze_away(self):
+        self.calibrate()
+        self.assertEqual(self.judge.update(make_kp(r_eye=None, nose=(312, 200))).active(), [GAZE_AWAY])
 
     def test_each_habit(self):
         self.calibrate()
