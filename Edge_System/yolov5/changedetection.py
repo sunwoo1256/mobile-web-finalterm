@@ -3,7 +3,8 @@
 
 기본 모드  : 강의자료 방식. 이전 프레임에 없던 클래스가 나타나면 전송한다.
 구역 모드  : ZONE 환경변수가 있으면 객체를 추적해 구역 '진입'/'배회' 이벤트만 전송한다 (tracking.py).
-습관 모드  : HABIT_MODE=1이면 비언어 습관이 HABIT_MIN_SEC 이상 이어진 순간만 전송한다 (habit.py, 인터뷰핏 F1).
+습관 모드  : HABIT_MODE=1이면 비언어 습관이 HABIT_MIN_SEC 이상 이어진 경우만, 습관이 끝날 때
+             총 지속 시간과 확정 순간의 사진으로 전송한다 (habit.py, 인터뷰핏 F1).
              이때는 기본 모드·구역 모드 게시를 하지 않는다.
 전송은 모든 모드에서 디스크 업로드 큐 + 백그라운드 스레드로 처리한다 (upload_queue.py).
 
@@ -69,7 +70,8 @@ class ChangeDetection:
         self.names = list(names.values()) if isinstance(names, dict) else list(names)
         self.result_prev = [0 for _ in range(len(self.names))]
 
-        if queue is None:
+        own_queue = queue is None  # 실제 실행: 큐를 직접 만든다 (테스트는 가짜 큐를 넣음)
+        if own_queue:
             self.token = self.get_token()
             queue_dir = pathlib.Path(os.getcwd()) / env.get("UPLOAD_QUEUE_DIR", "upload_queue")
             queue = UploadQueue(self.HOST, queue_dir, self.get_token)
@@ -105,8 +107,13 @@ class ChangeDetection:
             self.debug_printer = DebugPrinter(clock=clock)
             self.tracker = HabitTracker(self.habit_config.min_sec, self.habit_config.reset_sec, clock=clock)
             self.student_tag = env.get("STUDENT_TAG", "").strip()
+            self.confirm_kp = {}  # 확정 순간의 관절 좌표 (게시 이미지에 그림)
+            if self.habit_mode and own_queue:
+                # 종료(Ctrl+C) 때 이어지던 습관도 게시한다. atexit는 나중에 등록한 것부터 실행되므로
+                # 업로드 큐 종료(queue.close)보다 먼저 실행되어 큐에 넣은 항목이 전송된다
+                atexit.register(self.finish_habits)
             if self.habit_mode:
-                log(f"습관 모드(HABIT_MODE): {self.habit_config.min_sec:g}초 이상 이어진 습관만 게시, "
+                log(f"습관 모드(HABIT_MODE): {self.habit_config.min_sec:g}초 이상 이어진 습관을 끝날 때 게시, "
                     f"설정={self.habit_config}, STUDENT_TAG={self.student_tag or '(없음)'}")
             else:
                 log(f"습관 측정 모드(HABIT_DEBUG): 게시하지 않음, 설정={self.habit_config}")
@@ -187,13 +194,24 @@ class ChangeDetection:
         if not self.habit_mode:
             return []
 
+        self.save_dir = save_dir
         events = self.tracker.update(reading.states, image)
+        self.handle_habit_events(events, kp)
+        draw_status(image, self.tracker)
+        return events
+
+    def handle_habit_events(self, events, kp=None):
         for e in events:
             self.log_habit_event(e)
             if e.kind == "confirm":
-                self.send_habit(e, kp, save_dir)
-        draw_status(image, self.tracker)
-        return events
+                self.confirm_kp[e.habit] = kp
+            elif e.kind == "end":
+                self.send_habit(e, self.confirm_kp.pop(e.habit, None), self.save_dir)
+
+    def finish_habits(self):
+        """프로그램 종료 때 이어지던 확정 습관을 게시한다"""
+        if getattr(self, "save_dir", None) is not None:
+            self.handle_habit_events(self.tracker.finish())
 
     def log_habit_event(self, e):
         """판정 과정을 시각과 함께 콘솔에 남긴다 (캡처 증빙용)"""
@@ -201,9 +219,9 @@ class ChangeDetection:
         label = HABIT_LABELS[e.habit]
         message = {
             "start": "의심 시작",
-            "confirm": f"확정 {e.duration:.1f}s → 게시",
+            "confirm": f"확정 {e.duration:.1f}s (끝나면 게시)",
             "cancel": f"정상 복귀 {e.duration:.1f}s (기준 {self.habit_config.min_sec:g}s 미만, 게시 안 함)",
-            "end": f"종료 (총 {e.duration:.1f}s)",
+            "end": f"종료 총 {e.duration:.1f}s → 게시",
         }[e.kind]
         print(f"[Habit {stamp}] {label}: {message}", flush=True)
 

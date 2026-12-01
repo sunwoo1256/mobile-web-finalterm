@@ -11,7 +11,7 @@
      yaw는 두 눈 사이 거리로, 나머지는 어깨 너비로 나눠 정규화한다 (카메라와의 거리가 달라도 같은 기준을 쓰기 위함)
   2) PitchCalibrator  시작 후 CALIB_SEC초 동안의 pitch_ratio 중앙값을 기준 자세로 잡는다
   3) HabitJudge       매 프레임 관절 좌표 → HabitReading (값 + 습관별 판정)
-  4) HabitTracker     습관별 정상 → 의심 → 확정 상태 머신. HABIT_MIN_SEC 이상 이어지면 한 번만 이벤트
+  4) HabitTracker     습관별 정상 → 의심 → 확정 상태 머신. HABIT_MIN_SEC 이상 이어진 습관이 끝나면 한 번만 이벤트
   5) PoseEstimator    ultralytics YOLOv8-pose로 관절 좌표를 얻는다 (가장 큰 사람 1명)
   6) draw_debug / DebugPrinter  HABIT_DEBUG=1일 때 화면·콘솔에 측정값을 표시한다
      draw_status / draw_upload_label  HABIT_MODE=1일 때 화면에 상태를, 업로드 이미지에 습관 이름을 그린다
@@ -27,7 +27,7 @@
   WRIST_CONF     손목에만 쓰는 신뢰도 기준. 얼굴을 만지면 손목이 가려져 낮게 나온다 (기본 0.15)
   CALIB_SEC      기준 자세를 잡는 시간(초) (기본 3)
   POSE_EVERY_N   N 프레임마다 한 번 포즈 추론, 그 사이는 직전 결과 재사용 (기본 2)
-  HABIT_MIN_SEC  습관이 이 시간(초) 이상 이어지면 확정해 게시 (기본 3)
+  HABIT_MIN_SEC  습관이 이 시간(초) 이상 이어지면 확정. 습관이 끝날 때 총 지속 시간으로 게시 (기본 3)
   HABIT_RESET_SEC 정상이 이 시간(초) 이상 이어져야 습관이 끝난 것으로 본다 (기본 1)
 """
 
@@ -267,24 +267,26 @@ NORMAL, SUSPECT, CONFIRMED = "normal", "suspect", "confirmed"
 
 @dataclass
 class HabitEvent:
-    """상태 변화 하나. 게시하는 것은 kind == "confirm"뿐이고 나머지는 콘솔 기록용이다
+    """상태 변화 하나. 게시하는 것은 kind == "end"뿐이고 나머지는 콘솔 기록용이다
 
     start   정상 → 의심 (습관이 보이기 시작)
-    confirm 의심 → 확정 (min_sec 이상 이어짐, 게시)
+    confirm 의심 → 확정 (min_sec 이상 이어짐. 이 순간의 영상을 보관)
     cancel  의심 → 정상 (min_sec 전에 끝남, 게시 안 함 = 예외 사례)
-    end     확정 → 정상 (확정된 습관이 끝남)
+    end     확정 → 정상 (확정된 습관이 끝남. 총 지속 시간과 확정 순간의 영상으로 게시)
     """
 
     kind: str
     habit: str
-    duration: float  # 습관이 보이기 시작한 뒤 지난 시간(초)
-    frame: object = None  # confirm일 때 그 순간의 영상
+    duration: float  # 습관이 보이기 시작한 뒤 지난 시간(초). end에서는 습관이 이어진 총 시간
+    frame: object = None  # confirm·end일 때 확정 순간의 영상
 
 
 class HabitTracker:
     """습관별로 정상 → 의심 → 확정 상태를 관리한다.
 
-    - 습관이 보이면 의심 상태가 되고, min_sec 이상 이어지면 확정해 이벤트를 **한 번만** 만든다
+    - 습관이 보이면 의심 상태가 되고, min_sec 이상 이어지면 확정한다
+    - 확정된 습관이 끝나면(end) **한 번만** 게시용 이벤트를 만든다. 지속 시간은 실제로 이어진 총 시간이고,
+      사진은 확정 순간의 영상이다 (끝나는 순간에는 이미 바른 자세라 습관 장면이 아니기 때문)
     - 정상(또는 판정 불가)이 reset_sec 이상 이어져야 습관이 끝난 것으로 보고 다시 셀 수 있다.
       판정이 한두 프레임 깜빡여도(예: 휴대폰 검출이 프레임마다 켜졌다 꺼짐) 같은 습관을 여러 번 세지 않는다
     - 시간은 clock으로 받아 테스트에서 가짜 시간을 쓸 수 있다 (tracking.ZoneMonitor와 같은 방식)
@@ -301,6 +303,7 @@ class HabitTracker:
         self.state = {h: NORMAL for h in HABITS}
         self.started = {h: None for h in HABITS}  # 습관이 보이기 시작한 시각
         self.normal_since = {h: None for h in HABITS}  # 의심·확정 중 정상이 시작된 시각
+        self.frames = {h: None for h in HABITS}  # 확정 순간의 영상
 
     def elapsed(self, habit):
         """의심·확정 중인 습관이 이어진 시간(초). 정상이면 0"""
@@ -320,16 +323,30 @@ class HabitTracker:
                     events.append(HabitEvent("start", h, 0.0))
                 elif self.state[h] == SUSPECT and now - self.started[h] >= self.min_sec:
                     self.state[h] = CONFIRMED
-                    events.append(HabitEvent("confirm", h, now - self.started[h], frame))
+                    # 이후 화면에 상태 표시를 덧그려도 보관한 사진은 바뀌지 않게 복사한다
+                    self.frames[h] = frame.copy() if hasattr(frame, "copy") else frame
+                    events.append(HabitEvent("confirm", h, now - self.started[h], self.frames[h]))
             elif self.state[h] != NORMAL:
                 # 정상 또는 판정 불가: reset_sec 이상 이어지면 습관이 끝난 것으로 본다
                 if self.normal_since[h] is None:
                     self.normal_since[h] = now
                 if now - self.normal_since[h] >= self.reset_sec:
-                    kind = "end" if self.state[h] == CONFIRMED else "cancel"
-                    events.append(HabitEvent(kind, h, self.normal_since[h] - self.started[h]))
-                    self.state[h], self.started[h], self.normal_since[h] = NORMAL, None, None
+                    events.append(self._finish(h, self.normal_since[h]))
         return events
+
+    def finish(self):
+        """프로그램을 끝낼 때: 아직 이어지는 확정 습관을 지금까지의 시간으로 끝낸다 (end 이벤트 목록)"""
+        now = self.clock()
+        return [
+            self._finish(h, self.normal_since[h] or now) for h in HABITS if self.state[h] == CONFIRMED
+        ]
+
+    def _finish(self, h, ended_at):
+        """습관 하나를 정상으로 되돌리고 end / cancel 이벤트를 만든다"""
+        kind = "end" if self.state[h] == CONFIRMED else "cancel"
+        event = HabitEvent(kind, h, ended_at - self.started[h], self.frames[h] if kind == "end" else None)
+        self.state[h], self.started[h], self.normal_since[h], self.frames[h] = NORMAL, None, None, None
+        return event
 
 
 # ---------------------------------------------------------------- 포즈 추정

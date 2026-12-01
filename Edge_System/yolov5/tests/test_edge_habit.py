@@ -556,14 +556,50 @@ class HabitTrackerTest(unittest.TestCase):
         events = self.run_states(2.8, gaze_away=True) + self.run_states(2.0, gaze_away=False)
         self.assertEqual(self.confirms(events), [])
 
-    def test_long_habit_is_posted_exactly_once(self):
-        # 정상 사례: 10초 동안 계속 → 3초 시점에 한 번만
+    def ends(self, events):
+        return [e for e in events if e.kind == "end"]
+
+    def test_long_habit_is_confirmed_once(self):
+        # 10초 동안 계속 → 3초 시점에 한 번만 확정, 아직 끝나지 않아 게시용(end) 이벤트 없음
         events = self.run_states(10.0, gaze_away=True)
         confirms = self.confirms(events)
         self.assertEqual(len(confirms), 1)
         self.assertEqual(confirms[0].habit, GAZE_AWAY)
         self.assertAlmostEqual(confirms[0].duration, 3.0)
-        self.assertEqual(confirms[0].frame, "frame")
+        self.assertEqual(self.ends(events), [])
+
+    def test_end_has_total_duration(self):
+        # 정상 사례: 7초 이어진 뒤 정상 복귀 → end 1건, 지속 시간은 3초가 아니라 실제 7초
+        events = self.run_states(7.0, head_down=True) + self.run_states(1.2, head_down=False)
+        ends = self.ends(events)
+        self.assertEqual(len(ends), 1)
+        self.assertAlmostEqual(ends[0].duration, 7.0)
+
+    def test_end_carries_frame_from_confirm_moment(self):
+        for i in range(25):  # 5초 동안 프레임마다 다른 영상
+            self.tracker.update({GAZE_AWAY: True}, frame=f"frame-{i}")
+            self.clock.t = round(self.clock.t + self.STEP, 6)
+        events = self.run_states(1.2, gaze_away=False)
+        self.assertEqual(self.ends(events)[0].frame, "frame-15")  # 3.0초 = 15번째 프레임
+
+    def test_saved_frame_is_a_copy(self):
+        frame = np.zeros((2, 2, 3), dtype=np.uint8)
+        for _ in range(16):
+            self.tracker.update({GAZE_AWAY: True}, frame=frame)
+            self.clock.t = round(self.clock.t + self.STEP, 6)
+        frame[:] = 255  # 확정 뒤 화면에 덧그림
+        end = self.ends(self.run_states(1.2, gaze_away=False))[0]
+        self.assertEqual(end.frame.sum(), 0)
+
+    def test_finish_ends_ongoing_confirmed_habit(self):
+        # 프로그램 종료 때 이어지던 확정 습관 → 지금까지의 시간으로 end
+        self.run_states(5.0, phone=True)
+        self.run_states(1.0, phone=True, gaze_away=True)  # 의심 중인 시선 이탈은 게시하지 않음
+        ends = self.tracker.finish()
+        self.assertEqual([(e.kind, e.habit) for e in ends], [("end", PHONE)])
+        self.assertAlmostEqual(ends[0].duration, 6.0)
+        self.assertEqual(self.tracker.state[PHONE], habit.NORMAL)
+        self.assertEqual(self.tracker.finish(), [])
 
     def test_confirm_happens_at_min_sec(self):
         self.assertEqual(self.confirms(self.run_states(3.0, head_down=True)), [])  # 0.0 ~ 2.8초
@@ -573,13 +609,17 @@ class HabitTrackerTest(unittest.TestCase):
         events = self.run_states(4.0, phone=True)
         events += self.run_states(1.2, phone=False)  # 프레임 기준 1초 이상 정상 → 끝남
         events += self.run_states(4.0, phone=True)
+        events += self.run_states(1.2, phone=False)
         self.assertEqual(len(self.confirms(events)), 2)
-        self.assertIn(("end", PHONE), kinds(events))
+        self.assertEqual(len(self.ends(events)), 2)
 
     def test_short_normal_gap_does_not_count_twice(self):
         # 휴대폰 검출이 0.6초 끊겼다 이어져도 같은 습관 1건
         events = self.run_states(4.0, phone=True) + self.run_states(0.6, phone=False) + self.run_states(4.0, phone=True)
+        events += self.run_states(1.2, phone=False)
         self.assertEqual(len(self.confirms(events)), 1)
+        self.assertEqual(len(self.ends(events)), 1)
+        self.assertAlmostEqual(self.ends(events)[0].duration, 8.6)  # 끊긴 0.6초 포함
 
     def test_flicker_does_not_break_suspect(self):
         # 의심 중 한 프레임씩 판정이 꺼져도(검출 깜빡임) 3초가 이어지면 확정
@@ -680,44 +720,66 @@ class HabitModeTest(unittest.TestCase):
         self.assertIn("시선 이탈: 의심 시작", out1)
         self.assertIn("게시 안 함", out2)
 
-    def test_long_gaze_is_posted_once_with_fields(self):
-        # 정상 사례: 5초 동안 시선 이탈 → 1건
+    def test_long_gaze_is_posted_when_it_ends(self):
+        # 정상 사례: 5초 동안 시선 이탈 → 이어지는 동안은 게시하지 않고, 끝나면 총 5.0초로 1건
         cd = self.make_cd()
-        out, _ = self.feed(cd, 5.0, kp=gaze_kp())
-        self.assertEqual(self.queue.items, ["[시선 이탈] 3.0s · 1234"])
-        self.assertEqual(self.queue.extras, [{"habit_type": "gaze_away", "duration_sec": 3.0}])
-        self.assertRegex(out, r"\[Habit \d\d:\d\d:\d\d\] 시선 이탈: 확정 3\.0s → 게시")
+        out1, _ = self.feed(cd, 5.0, kp=gaze_kp())
+        self.assertEqual(self.queue.items, [])
+        self.assertRegex(out1, r"\[Habit \d\d:\d\d:\d\d\] 시선 이탈: 확정 3\.0s \(끝나면 게시\)")
+        out2, _ = self.feed(cd, 1.2)
+        self.assertEqual(self.queue.items, ["[시선 이탈] 5.0s · 1234"])
+        self.assertEqual(self.queue.extras, [{"habit_type": "gaze_away", "duration_sec": 5.0}])
+        self.assertIn("시선 이탈: 종료 총 5.0s → 게시", out2)
 
     def test_recurrence_posts_again(self):
         cd = self.make_cd()
         self.feed(cd, 4.0, kp=gaze_kp())
         self.feed(cd, 2.0)
         self.feed(cd, 4.0, kp=gaze_kp())
+        self.feed(cd, 2.0)
         self.assertEqual(len(self.queue.items), 2)
 
     def test_phone_habit_from_yolov5_detection(self):
         cd = self.make_cd()
         self.feed(cd, 4.0, detected=[1, 1])
-        self.assertEqual(self.queue.extras, [{"habit_type": "phone", "duration_sec": 3.0}])
+        self.feed(cd, 1.2)
+        self.assertEqual(self.queue.extras, [{"habit_type": "phone", "duration_sec": 4.0}])
 
     def test_title_without_student_tag(self):
         cd = self.make_cd(STUDENT_TAG="")
         self.feed(cd, 4.0, kp=gaze_kp())
-        self.assertEqual(self.queue.items, ["[시선 이탈] 3.0s"])
+        self.feed(cd, 1.2)
+        self.assertEqual(self.queue.items, ["[시선 이탈] 4.0s"])
 
     def test_min_sec_env(self):
         cd = self.make_cd(HABIT_MIN_SEC="5")
         self.feed(cd, 4.0, kp=gaze_kp())
-        self.assertEqual(self.queue.items, [])
-        self.feed(cd, 2.0, kp=gaze_kp())
-        self.assertEqual(len(self.queue.items), 1)
+        self.feed(cd, 1.2)
+        self.assertEqual(self.queue.items, [])  # 4초 < 5초
+        self.feed(cd, 6.0, kp=gaze_kp())
+        self.feed(cd, 1.2)
+        self.assertEqual(self.queue.items, ["[시선 이탈] 6.0s · 1234"])
 
     def test_uploaded_image_is_resized_jpeg(self):
         cd = self.make_cd()
         self.feed(cd, 4.0, kp=gaze_kp())
+        self.feed(cd, 1.2)
         img = cv2.imdecode(np.frombuffer(self.queue.images[0], np.uint8), cv2.IMREAD_COLOR)
         self.assertEqual(img.shape, (240, 320, 3))
         self.assertGreater(img.sum(), 0)  # 습관 이름·관절 점이 그려져 있음
+
+    def test_exit_posts_ongoing_habit(self):
+        # 습관이 이어지는 중에 프로그램을 끝내도(Ctrl+C) 그때까지의 시간으로 게시
+        cd = self.make_cd()
+        self.feed(cd, 4.0, kp=gaze_kp())
+        with redirect_stdout(io.StringIO()):
+            cd.finish_habits()
+        self.assertEqual(self.queue.items, ["[시선 이탈] 4.0s · 1234"])
+
+    def test_exit_without_frames_does_nothing(self):
+        cd = self.make_cd()
+        cd.finish_habits()
+        self.assertEqual(self.queue.items, [])
 
     def test_status_overlay_is_drawn(self):
         cd = self.make_cd()
