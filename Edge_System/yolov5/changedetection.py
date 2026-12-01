@@ -157,7 +157,7 @@ class ChangeDetection:
         reading = self.judge.update(kp, phone_seen(detected_current, self.names))
         calib_left = self.judge.calibrator.remaining()
         draw_debug(image, reading, self.habit_config, calib_left, kp)
-        self.debug_printer(reading, self.habit_config, calib_left)
+        self.debug_printer(reading, self.habit_config, calib_left, kp)
         return reading
 
     def send(self, save_dir, image):

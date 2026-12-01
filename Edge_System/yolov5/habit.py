@@ -286,7 +286,19 @@ def state_text(state):
     return {True: "HABIT", False: "ok", None: "n/a"}[state]
 
 
-def debug_lines(reading, config, calib_left):
+def conf_line(kp):
+    """판정에 쓰는 관절의 신뢰도. 어떤 관절 때문에 n/a(판정 불가)가 되는지 확인하는 데 쓴다"""
+    if kp is None:
+        return "conf  no person (pose)"
+
+    def c(idx):
+        return f"{float(kp[idx][2]):.2f}"
+
+    return (f"conf  nose {c(NOSE)}  eye {c(L_EYE)}/{c(R_EYE)}  ear {c(L_EAR)}/{c(R_EAR)}"
+            f"  shoulder {c(L_SHOULDER)}/{c(R_SHOULDER)}  wrist {c(L_WRIST)}/{c(R_WRIST)}")
+
+
+def debug_lines(reading, config, calib_left, kp=None):
     """화면·콘솔에 공통으로 쓰는 측정값 문자열 (cv2.putText는 한글을 못 그려서 영문으로 쓴다)"""
     s = reading.states
     pitch_tail = f"calibrating {calib_left:.1f}s" if reading.baseline is None else f"base {reading.baseline:.2f}"
@@ -296,6 +308,7 @@ def debug_lines(reading, config, calib_left):
         f"  head_down: {state_text(s.get(HEAD_DOWN))}  ({pitch_tail})",
         f"touch {fmt(reading.touch)}  <= {config.touch_ratio:.2f}  face_touch: {state_text(s.get(FACE_TOUCH))}",
         f"phone {'yes' if s.get(PHONE) else 'no'}",
+        conf_line(kp),
     ]
 
 
@@ -312,8 +325,8 @@ def draw_keypoints(image, kp, min_conf):
 def draw_debug(image, reading, config, calib_left, kp=None):
     """화면 왼쪽 위에 시각과 측정값을 그린다. 습관으로 판정된 줄은 빨간색"""
     draw_keypoints(image, kp, config.kp_conf)
-    lines = [datetime.now().strftime("%H:%M:%S")] + debug_lines(reading, config, calib_left)
-    flags = [False] + [reading.states.get(h) for h in HABITS]
+    lines = [datetime.now().strftime("%H:%M:%S")] + debug_lines(reading, config, calib_left, kp)
+    flags = [False] + [reading.states.get(h) for h in HABITS] + [False]
     y = 20
     for text, is_habit in zip(lines, flags):
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
@@ -332,11 +345,11 @@ class DebugPrinter:
         self.out = out
         self.last = None
 
-    def __call__(self, reading, config, calib_left):
+    def __call__(self, reading, config, calib_left, kp=None):
         now = self.clock()
         if self.last is not None and now - self.last < self.interval:
             return False
         self.last = now
         stamp = datetime.now().strftime("%H:%M:%S")
-        self.out(f"[Habit {stamp}] " + " | ".join(debug_lines(reading, config, calib_left)))
+        self.out(f"[Habit {stamp}] " + " | ".join(debug_lines(reading, config, calib_left, kp)))
         return True

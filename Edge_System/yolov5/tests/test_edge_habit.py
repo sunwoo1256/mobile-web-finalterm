@@ -390,6 +390,16 @@ class DebugOutputTest(unittest.TestCase):
         self.assertIn("calibrating 2.5s", lines[1])
         self.assertIn("n/a", lines[1])
 
+    def test_conf_line_shows_each_joint(self):
+        kp = make_kp()
+        kp[habit.L_WRIST][2] = 0.12
+        line = debug_lines(self.reading, self.config, 0, kp)[-1]
+        self.assertIn("nose 0.90", line)
+        self.assertIn("wrist 0.12/0.90", line)
+
+    def test_conf_line_without_person(self):
+        self.assertIn("no person", debug_lines(self.reading, self.config, 0, None)[-1])
+
     def test_draw_debug_changes_image(self):
         image = np.zeros((480, 640, 3), dtype=np.uint8)
         draw_debug(image, self.reading, self.config, 0, make_kp())
@@ -452,6 +462,7 @@ class HabitDebugModeTest(unittest.TestCase):
         self.assertGreater(image.sum(), 0)
         self.assertIn("[Habit ", printed)
         self.assertIn("phone yes", printed)
+        self.assertIn("conf  nose 0.90", printed)
 
     def test_debug_mode_reads_thresholds_from_env(self):
         cd = self.make_cd({"HABIT_DEBUG": "1", "YAW_THRESHOLD": "0.4", "POSE_EVERY_N": "3"})
