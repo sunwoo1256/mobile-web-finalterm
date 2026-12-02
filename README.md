@@ -99,6 +99,10 @@ python detect.py --source 0               # 0 = 기본 웹캠
 |---|---|---|
 | `PHOTOBLOG_HOST` | `http://127.0.0.1:8000` | 업로드할 서버 주소 |
 | `PHOTOBLOG_USERNAME` / `PHOTOBLOG_PASSWORD` | 없음 | 업로드 계정 (없으면 업로드하지 않음) |
+| `HABIT_MODE` | 없음 | `1`이면 인터뷰핏 습관 모드 (없으면 공통평가 02와 같은 기본 모드) |
+| `SESSION_POLL_SEC` | `5` | 습관 모드에서 앱의 진행 중 연습 회차를 조회하는 주기(초) |
+
+> **Edge 계정과 앱 로그인 계정은 같아야 한다.** 습관 모드의 Edge는 `PHOTOBLOG_USERNAME` 계정의 진행 중 연습 회차(`GET /api_root/sessions/active/`)가 있을 때만 습관을 게시한다. 앱에서 다른 계정으로 "연습 시작"을 누르면 Edge는 계속 "대기 중"이다.
 
 비밀번호는 코드에 넣지 않고 환경변수로만 전달한다. Windows가 미리 정의한 `USERNAME`과 겹치지 않도록 `PHOTOBLOG_` 접두어를 쓴다. 편의 기능용 환경변수는 [편의 기능](#편의-기능) 참고.
 
@@ -334,5 +338,10 @@ python detect.py --source 0
 | POST / DELETE | `/api_root/Post/<id>/like/` | 좋아요 / 취소 |
 | GET / POST | `/api_root/Post/<id>/comments/` | 댓글 목록 / 작성 |
 | DELETE | `/api_root/Comment/<id>/` | 댓글 삭제 — 작성자만 |
+| GET | `/api_root/Post/?session=<id>&habit=<종류>` | 인터뷰핏 F2: 연습 회차·습관 종류로 목록 필터 (`?page=`와 함께 사용 가능) |
+| POST | `/api_root/sessions/` | 인터뷰핏 F2: 연습 시작 (`question`). 진행 중 회차가 있으면 먼저 종료 |
+| PATCH | `/api_root/sessions/<id>/` | 연습 종료 (앱은 같은 동작의 `POST /api_root/sessions/<id>/end/` 사용) |
+| GET | `/api_root/sessions/active/` | 진행 중 회차 1개, 없으면 `204` (Edge가 주기적으로 조회) |
+| GET | `/api_root/sessions/` | 본인 연습 회차 목록 (최신순, 회차별 `post_count`). 남의 회차는 404 |
 
 앱의 로그인·좋아요·댓글·조회수·삭제 기능은 공통평가 01에서 구현한 것을 그대로 사용한다.
