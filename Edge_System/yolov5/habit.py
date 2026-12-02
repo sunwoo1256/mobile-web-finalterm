@@ -455,11 +455,11 @@ def draw_debug(image, reading, config, calib_left, kp=None):
         y += th + 10
 
 
-def draw_status(image, tracker, waiting=None):
-    """습관 모드 화면 오른쪽 위: 시각과 습관별 상태(ok / ? 경과 / HABIT 경과)"""
+def draw_status(image, tracker, note=None):
+    """습관 모드 화면 오른쪽 위: 시각, 연습 회차(note), 습관별 상태(ok / ? 경과 / HABIT 경과)"""
     lines = [datetime.now().strftime("HABIT MODE %H:%M:%S")]
-    if waiting:
-        lines.append(waiting)
+    if note:
+        lines.append(note)
     for h in HABITS:
         state = tracker.state[h]
         if state == NORMAL:

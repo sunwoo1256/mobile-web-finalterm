@@ -463,11 +463,13 @@ class FakeQueue:
         self.items = []  # 제목
         self.extras = []
         self.images = []
+        self.created = []
 
     def put(self, title, text, created, image_bytes, extra=None):
         self.items.append(title)
         self.extras.append(extra)
         self.images.append(image_bytes)
+        self.created.append(created)
 
     def __len__(self):
         return len(self.items)

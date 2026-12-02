@@ -21,6 +21,7 @@
   HABIT_MODE          1이면 습관 모드 (없으면 공통평가 02와 똑같이 동작)
   HABIT_DEBUG         1이면 포즈 측정값을 화면·콘솔에 표시. HABIT_MODE 없이 쓰면 측정만 하고 게시하지 않는다
   STUDENT_TAG         습관 게시물 제목 끝에 붙일 식별 문자열 (학번 뒤 4자리)
+  SESSION_POLL_SEC    습관 모드에서 진행 중 연습 회차를 조회하는 주기(초) (기본 5, session_poller.py)
                       임계값·시간 환경변수(YAW_THRESHOLD, HABIT_MIN_SEC 등)는 habit.py 참고
 """
 
@@ -33,6 +34,7 @@ from datetime import datetime
 import cv2
 import requests
 
+from session_poller import SessionPoller
 from habit import (
     HABIT_LABELS,
     DebugPrinter,
@@ -60,7 +62,7 @@ class ChangeDetection:
     title = ""
     text = ""
 
-    def __init__(self, names, queue=None, clock=time.monotonic, pose=None):
+    def __init__(self, names, queue=None, clock=time.monotonic, pose=None, poller=None):
         env = os.environ
         self.HOST = env.get("PHOTOBLOG_HOST", "http://127.0.0.1:8000").rstrip("/")
         self.username = env.get("PHOTOBLOG_USERNAME", "")
@@ -107,7 +109,17 @@ class ChangeDetection:
             self.debug_printer = DebugPrinter(clock=clock)
             self.tracker = HabitTracker(self.habit_config.min_sec, self.habit_config.reset_sec, clock=clock)
             self.student_tag = env.get("STUDENT_TAG", "").strip()
-            self.confirm_kp = {}  # 확정 순간의 관절 좌표 (게시 이미지에 그림)
+            self.confirm_info = {}  # 습관별 확정 순간의 (관절 좌표, 시각)
+
+            # 인터뷰핏 F2: 앱에서 시작한 연습 회차가 진행 중일 때만 판정·게시한다.
+            # 실제 실행에서는 서버를 조회하는 SessionPoller를 만들고, 테스트는 가짜 poller를 넣는다
+            if self.habit_mode and poller is None and own_queue:
+                poller = SessionPoller(self.HOST, self.get_token, interval=float(env.get("SESSION_POLL_SEC", "5")))
+                poller.token = self.token
+                poller.start()
+            self.poller = poller
+            self.session_id = None  # 지금 적용 중인 연습 회차 id
+
             if self.habit_mode and own_queue:
                 # 종료(Ctrl+C) 때 이어지던 습관도 게시한다. atexit는 나중에 등록한 것부터 실행되므로
                 # 업로드 큐 종료(queue.close)보다 먼저 실행되어 큐에 넣은 항목이 전송된다
@@ -195,18 +207,38 @@ class ChangeDetection:
             return []
 
         self.save_dir = save_dir
+        if self.poller is not None:
+            sid = self.poller.session_id
+            if sid != self.session_id:
+                self.change_session(sid)
+            if sid is None:
+                draw_status(image, self.tracker, "WAITING - start practice in app")
+                return []
+
         events = self.tracker.update(reading.states, image)
         self.handle_habit_events(events, kp)
-        draw_status(image, self.tracker)
+        draw_status(image, self.tracker, None if self.session_id is None else f"SESSION #{self.session_id}")
         return events
+
+    def change_session(self, new_id):
+        """연습 회차가 바뀌었다: 이어지던 확정 습관은 이전 회차로 게시하고, 판정 상태와 자세 기준값을 초기화한다"""
+        self.handle_habit_events(self.tracker.finish())
+        self.tracker.reset()
+        self.judge.reset()
+        self.confirm_info.clear()
+        old_id, self.session_id = self.session_id, new_id
+        if new_id is None:
+            log(f"연습 #{old_id} 종료 → 대기 중 (게시하지 않음)")
+        else:
+            log(f"연습 #{new_id} 시작 → 습관 판정 시작 (처음 {self.habit_config.calib_sec:g}초는 바른 자세로 기준값 측정)")
 
     def handle_habit_events(self, events, kp=None):
         for e in events:
             self.log_habit_event(e)
             if e.kind == "confirm":
-                self.confirm_kp[e.habit] = kp
+                self.confirm_info[e.habit] = (kp, datetime.now())
             elif e.kind == "end":
-                self.send_habit(e, self.confirm_kp.pop(e.habit, None), self.save_dir)
+                self.send_habit(e, *self.confirm_info.pop(e.habit, (None, None)))
 
     def finish_habits(self):
         """프로그램 종료 때 이어지던 확정 습관을 게시한다"""
@@ -225,18 +257,24 @@ class ChangeDetection:
         }[e.kind]
         print(f"[Habit {stamp}] {label}: {message}", flush=True)
 
-    def send_habit(self, event, kp, save_dir):
-        """확정된 습관 하나를 게시한다. 제목 예: [시선 이탈] 3.4s · 1234"""
+    def send_habit(self, event, kp, confirmed_at):
+        """끝난 습관 하나를 게시한다. 제목 예: [시선 이탈] 7.4s · 1234
+
+        게시 시각(created_date)은 사진을 찍은 확정 순간이다. 서버는 이 시각으로 연습 회차 안의
+        게시물인지 확인하므로, 회차가 끝난 직후에 도착해도 연습 중에 생긴 습관이면 받아 준다.
+        """
         label = HABIT_LABELS[event.habit]
         self.title = f"[{label}] {event.duration:.1f}s" + (f" · {self.student_tag}" if self.student_tag else "")
         self.text = f"{label} 습관이 {event.duration:.1f}초 동안 이어졌습니다."
         c = self.habit_config
         image = draw_upload_label(event.frame, event.habit, event.duration, kp, c.kp_conf, c.wrist_conf)
         extra = {"habit_type": event.habit, "duration_sec": round(event.duration, 1)}
-        self.send(save_dir, image, extra)
+        if self.session_id is not None:
+            extra["session"] = self.session_id
+        self.send(self.save_dir, image, extra, created=confirmed_at)
 
-    def send(self, save_dir, image, extra=None):
-        now = datetime.now()
+    def send(self, save_dir, image, extra=None, created=None):
+        now = created or datetime.now()
         save_path = (
             pathlib.Path(os.getcwd()) / save_dir / "detected" / str(now.year) / str(now.month) / str(now.day)
         )
