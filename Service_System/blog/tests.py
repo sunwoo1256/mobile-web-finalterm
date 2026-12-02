@@ -208,6 +208,17 @@ class PracticeSessionApiTest(TempMediaMixin, APITestCase):
         self.assertFalse(response.json()['is_active'])
         self.assertIsNotNone(PracticeSession.objects.get(pk=sid).ended_at)
 
+    def test_end_with_post_for_android(self):
+        sid = self.start().json()['id']
+        response = self.client.post(f'{SESSIONS_URL}{sid}/end/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.json()['is_active'])
+        self.assertEqual(self.client.get(f'{SESSIONS_URL}active/').status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_end_other_users_session_is_404(self):
+        theirs = PracticeSession.objects.create(author=self.other)
+        self.assertEqual(self.client.post(f'{SESSIONS_URL}{theirs.id}/end/').status_code, status.HTTP_404_NOT_FOUND)
+
     def test_ending_twice_keeps_first_end_time(self):
         sid = self.start().json()['id']
         first = self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json').json()['ended_at']

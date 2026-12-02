@@ -140,6 +140,7 @@ class SessionViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retr
 
     POST   /sessions/          연습 시작. 진행 중인 회차가 있으면 먼저 종료한다
     PATCH  /sessions/{id}/     연습 종료 (question도 함께 바꿀 수 있다)
+    POST   /sessions/{id}/end/ 연습 종료 (앱용, PATCH와 같은 동작)
     GET    /sessions/active/   진행 중 회차 1개, 없으면 204
     GET    /sessions/          본인 회차 목록 (최신순, 회차별 게시물 수)
     """
@@ -162,6 +163,14 @@ class SessionViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retr
     def perform_update(self, serializer):
         session = serializer.save()
         session.end()
+
+    @action(detail=True, methods=['post'])
+    def end(self, request, pk=None):
+        """앱용 종료 경로. Android HttpURLConnection은 PATCH 메서드를 보낼 수 없어서(ProtocolException)
+        같은 동작을 POST로도 제공한다"""
+        session = self.get_object()
+        session.end()
+        return Response(self.get_serializer(session).data)
 
     @action(detail=False)
     def active(self, request):
