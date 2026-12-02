@@ -17,7 +17,7 @@ from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from .models import Post
+from .models import PracticeSession, Post
 
 TEMP_MEDIA_ROOT = tempfile.mkdtemp()
 POSTS_URL = '/api_root/Post/'
@@ -62,7 +62,8 @@ class PostApiTest(TempMediaMixin, APITestCase):
         post = self.client.get(POSTS_URL).json()[0]
         self.assertEqual(list(post), ['id', 'author', 'title', 'text', 'created_date', 'published_date',
                                       'image', 'author_name', 'view_count', 'like_count',
-                                      'comment_count', 'is_liked', 'is_mine', 'habit_type', 'duration_sec'])
+                                      'comment_count', 'is_liked', 'is_mine', 'habit_type', 'duration_sec',
+                                  'session'])
         self.assertTrue(post['image'].startswith('http://testserver/media/'))
 
     def test_multipart_post_creates_post_with_image(self):
@@ -164,6 +165,204 @@ class HabitFieldTest(TempMediaMixin, APITestCase):
                             habit_type='head_down', duration_sec=5.0)
         item = self.client.get(POSTS_URL).json()[0]
         self.assertEqual((item['habit_type'], item['duration_sec']), ('head_down', 5.0))
+
+
+SESSIONS_URL = '/api_root/sessions/'
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class PracticeSessionApiTest(TempMediaMixin, APITestCase):
+    """F2: 연습 회차 시작·종료·조회, 본인 회차만 접근, 게시물의 회차 검증, 목록 필터"""
+
+    def setUp(self):
+        self.user = User.objects.create_user('sunwoo', password='pw-12345!')
+        self.other = User.objects.create_user('other', password='pw-12345!')
+        self.client.force_authenticate(self.user)
+
+    def start(self, question='자기소개를 해 주세요'):
+        return self.client.post(SESSIONS_URL, {'question': question}, format='json')
+
+    def upload(self, **extra):
+        data = {'title': '[시선 이탈] 4.0s · 1234', 'text': 't', 'image': make_image(),
+                'habit_type': 'gaze_away', 'duration_sec': '4.0', **extra}
+        return self.client.post(POSTS_URL, data, format='multipart')
+
+    # ------------------------------------------------------------ 시작·종료
+    def test_start_session(self):
+        response = self.start()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        body = response.json()
+        self.assertEqual(body['question'], '자기소개를 해 주세요')
+        self.assertTrue(body['is_active'])
+        self.assertIsNone(body['ended_at'])
+        self.assertEqual(body['post_count'], 0)
+        self.assertEqual(PracticeSession.objects.get().author, self.user)
+
+    def test_question_is_optional(self):
+        self.assertEqual(self.client.post(SESSIONS_URL, {}, format='json').status_code, status.HTTP_201_CREATED)
+
+    def test_end_session_with_patch(self):
+        sid = self.start().json()['id']
+        response = self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.json()['is_active'])
+        self.assertIsNotNone(PracticeSession.objects.get(pk=sid).ended_at)
+
+    def test_ending_twice_keeps_first_end_time(self):
+        sid = self.start().json()['id']
+        first = self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json').json()['ended_at']
+        second = self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json').json()['ended_at']
+        self.assertEqual(first, second)
+
+    def test_starting_new_session_ends_active_one(self):
+        first = self.start().json()['id']
+        second = self.start().json()['id']
+        self.assertIsNotNone(PracticeSession.objects.get(pk=first).ended_at)
+        self.assertIsNone(PracticeSession.objects.get(pk=second).ended_at)
+        self.assertEqual(PracticeSession.objects.filter(ended_at__isnull=True).count(), 1)
+
+    def test_starting_does_not_end_other_users_session(self):
+        theirs = PracticeSession.objects.create(author=self.other)
+        self.start()
+        theirs.refresh_from_db()
+        self.assertIsNone(theirs.ended_at)
+
+    def test_put_and_delete_are_not_allowed(self):
+        sid = self.start().json()['id']
+        self.assertEqual(self.client.put(f'{SESSIONS_URL}{sid}/', {}, format='json').status_code,
+                         status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.assertEqual(self.client.delete(f'{SESSIONS_URL}{sid}/').status_code,
+                         status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    # ------------------------------------------------------------ active
+    def test_active_returns_running_session(self):
+        sid = self.start().json()['id']
+        response = self.client.get(f'{SESSIONS_URL}active/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['id'], sid)
+
+    def test_active_returns_204_when_none(self):
+        sid = self.start().json()['id']
+        self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json')
+        self.assertEqual(self.client.get(f'{SESSIONS_URL}active/').status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_active_ignores_other_users_session(self):
+        PracticeSession.objects.create(author=self.other)
+        self.assertEqual(self.client.get(f'{SESSIONS_URL}active/').status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_sessions_require_login(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(SESSIONS_URL).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    # ------------------------------------------------------------ 목록·접근 제한
+    def test_list_is_newest_first_with_post_counts(self):
+        now = timezone.now()
+        old = PracticeSession.objects.create(author=self.user, started_at=now - timedelta(hours=2),
+                                             ended_at=now - timedelta(hours=1))
+        new = PracticeSession.objects.create(author=self.user, started_at=now - timedelta(minutes=5))
+        for _ in range(2):
+            Post.objects.create(author=self.user, title='t', text='t', session=new)
+        PracticeSession.objects.create(author=self.other)
+        body = self.client.get(SESSIONS_URL).json()
+        self.assertEqual([s['id'] for s in body], [new.id, old.id])
+        self.assertEqual([s['post_count'] for s in body], [2, 0])
+
+    def test_other_users_session_is_hidden(self):
+        theirs = PracticeSession.objects.create(author=self.other)
+        self.assertEqual(self.client.get(f'{SESSIONS_URL}{theirs.id}/').status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.patch(f'{SESSIONS_URL}{theirs.id}/', {}, format='json').status_code,
+                         status.HTTP_404_NOT_FOUND)
+        theirs.refresh_from_db()
+        self.assertIsNone(theirs.ended_at)
+
+    # ------------------------------------------------------------ 게시물의 회차 검증
+    def test_post_to_own_active_session(self):
+        sid = self.start().json()['id']
+        response = self.upload(session=sid)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.json()['session'], sid)
+        self.assertEqual(self.client.get(SESSIONS_URL).json()[0]['post_count'], 1)
+
+    def test_post_to_other_users_session_is_400(self):
+        theirs = PracticeSession.objects.create(author=self.other)
+        response = self.upload(session=theirs.id)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('session', response.json())
+
+    def test_post_to_ended_session_is_400(self):
+        sid = self.start().json()['id']
+        self.client.patch(f'{SESSIONS_URL}{sid}/', {}, format='json')
+        response = self.upload(session=sid)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('session', response.json())
+
+    def test_late_upload_detected_during_session_is_accepted(self):
+        # Edge가 연습 중에 검출했지만 종료 뒤에 도착한 게시물 (폴링 지연·업로드 큐)
+        now = timezone.now()
+        session = PracticeSession.objects.create(author=self.user, started_at=now - timedelta(minutes=3),
+                                                 ended_at=now - timedelta(seconds=10))
+        detected = (now - timedelta(seconds=30)).isoformat()
+        response = self.upload(session=session.id, created_date=detected)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_upload_detected_after_session_end_is_400(self):
+        now = timezone.now()
+        session = PracticeSession.objects.create(author=self.user, started_at=now - timedelta(minutes=3),
+                                                 ended_at=now - timedelta(seconds=10))
+        response = self.upload(session=session.id, created_date=(now - timedelta(seconds=5)).isoformat())
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_nonexistent_session_is_400(self):
+        self.assertEqual(self.upload(session=9999).status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_post_without_session_still_works(self):
+        response = self.upload()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.json()['session'])
+
+    # ------------------------------------------------------------ 목록 필터
+    def make_posts(self):
+        a = PracticeSession.objects.create(author=self.user, ended_at=timezone.now())
+        b = PracticeSession.objects.create(author=self.user)
+        now = timezone.now()
+        Post.objects.create(author=self.user, title='a-gaze', text='t', session=a, habit_type='gaze_away',
+                            published_date=now)
+        Post.objects.create(author=self.user, title='a-phone', text='t', session=a, habit_type='phone',
+                            published_date=now)
+        Post.objects.create(author=self.user, title='b-gaze', text='t', session=b, habit_type='gaze_away',
+                            published_date=now)
+        Post.objects.create(author=self.user, title='none', text='t', published_date=now)
+        return a, b
+
+    def titles(self, params):
+        return sorted(p['title'] for p in self.client.get(POSTS_URL, params).json())
+
+    def test_filter_by_session(self):
+        a, b = self.make_posts()
+        self.assertEqual(self.titles({'session': a.id}), ['a-gaze', 'a-phone'])
+        self.assertEqual(self.titles({'session': b.id}), ['b-gaze'])
+
+    def test_filter_by_habit(self):
+        self.make_posts()
+        self.assertEqual(self.titles({'habit': 'gaze_away'}), ['a-gaze', 'b-gaze'])
+
+    def test_filter_by_session_and_habit(self):
+        a, _ = self.make_posts()
+        self.assertEqual(self.titles({'session': a.id, 'habit': 'phone'}), ['a-phone'])
+
+    def test_filter_works_with_pagination(self):
+        a, _ = self.make_posts()
+        body = self.client.get(POSTS_URL, {'session': a.id, 'page': 1, 'page_size': 1}).json()
+        self.assertEqual(body['count'], 2)
+        self.assertEqual(len(body['results']), 1)
+
+    def test_no_filter_returns_everything(self):
+        self.make_posts()
+        self.assertEqual(len(self.client.get(POSTS_URL).json()), 4)
+
+    def test_invalid_session_filter_is_400(self):
+        self.assertEqual(self.client.get(POSTS_URL, {'session': 'abc'}).status_code,
+                         status.HTTP_400_BAD_REQUEST)
 
 
 class OptionalPaginationTest(APITestCase):

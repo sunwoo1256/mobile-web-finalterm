@@ -2,7 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F
 from django.shortcuts import render, get_object_or_404, redirect
 from django.utils import timezone
-from .models import Comment, Like, Post
+from .models import Comment, Like, PracticeSession, Post
 from .forms import PostForm
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.authtoken.models import Token
@@ -10,7 +10,8 @@ from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .pagination import OptionalPageNumberPagination
-from .serializers import CommentSerializer, PostSerializer
+from rest_framework.exceptions import ValidationError
+from .serializers import CommentSerializer, PostSerializer, PracticeSessionSerializer
 
 def post_list(request):
     posts = Post.objects.filter(
@@ -81,10 +82,19 @@ class BlogImages(viewsets.ModelViewSet):
 
     def get_queryset(self):
         # 최신 글이 먼저 오도록 정렬하고, 좋아요·댓글 수는 한 번의 쿼리로 함께 센다
-        return (Post.objects.select_related('author')
-                .annotate(num_likes=Count('likes', distinct=True),
-                          num_comments=Count('comments', distinct=True))
-                .order_by(F('published_date').desc(nulls_last=True), '-id'))
+        posts = (Post.objects.select_related('author')
+                 .annotate(num_likes=Count('likes', distinct=True),
+                           num_comments=Count('comments', distinct=True))
+                 .order_by(F('published_date').desc(nulls_last=True), '-id'))
+        # 인터뷰핏 F2 목록 필터: ?session=회차 id, ?habit=습관 종류 (둘 다 없으면 기존과 같다)
+        params = self.request.query_params
+        if params.get('session'):
+            if not params['session'].isdigit():
+                raise ValidationError({'session': '숫자여야 합니다.'})
+            posts = posts.filter(session_id=int(params['session']))
+        if params.get('habit'):
+            posts = posts.filter(habit_type=params['habit'])
+        return posts
 
     def perform_create(self, serializer):
         # author는 로그인한 사용자로 지정한다(클라이언트가 보낸 값은 무시).
@@ -122,6 +132,43 @@ class BlogImages(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         serializer.save(post=post, author=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class SessionViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                     mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """인터뷰핏 F2: 연습 회차 (/api_root/sessions/). 본인 회차만 보이고 다룰 수 있다
+
+    POST   /sessions/          연습 시작. 진행 중인 회차가 있으면 먼저 종료한다
+    PATCH  /sessions/{id}/     연습 종료 (question도 함께 바꿀 수 있다)
+    GET    /sessions/active/   진행 중 회차 1개, 없으면 204
+    GET    /sessions/          본인 회차 목록 (최신순, 회차별 게시물 수)
+    """
+    serializer_class = PracticeSessionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_queryset(self):
+        # 남의 회차는 목록에도 없고, id로 접근해도 404.
+        # annotate(Count)를 쓰면 Meta.ordering이 적용되지 않으므로(Django 3.1+) 정렬을 직접 지정한다
+        return (PracticeSession.objects.filter(author=self.request.user)
+                .annotate(num_posts=Count('posts'))
+                .order_by('-started_at', '-id'))
+
+    def perform_create(self, serializer):
+        PracticeSession.objects.filter(author=self.request.user, ended_at__isnull=True).update(
+            ended_at=timezone.now())
+        serializer.save(author=self.request.user)
+
+    def perform_update(self, serializer):
+        session = serializer.save()
+        session.end()
+
+    @action(detail=False)
+    def active(self, request):
+        session = self.get_queryset().filter(ended_at__isnull=True).first()
+        if session is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(self.get_serializer(session).data)
 
 
 class CommentViewSet(mixins.RetrieveModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):

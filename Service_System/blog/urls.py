@@ -5,6 +5,7 @@ from . import views
 router = routers.DefaultRouter()
 router.register('Post', views.BlogImages)
 router.register('Comment', views.CommentViewSet)
+router.register('sessions', views.SessionViewSet, basename='session')
 
 urlpatterns = [
     path('', views.post_list, name='post_list'),
