@@ -11,6 +11,7 @@ public final class ApiConfig {
     public static final String POSTS_PATH = "/api_root/Post/";
     public static final String COMMENTS_PATH = "/api_root/Comment/";
     public static final String LOGIN_PATH = "/api-token-auth/";
+    public static final String SESSIONS_PATH = "/api_root/sessions/"; // 인터뷰핏 F2 연습 회차
 
     public static final String LOCAL_URL = "http://10.0.2.2:8000";
     public static final String CLOUD_URL = "https://sunwoo.pythonanywhere.com";

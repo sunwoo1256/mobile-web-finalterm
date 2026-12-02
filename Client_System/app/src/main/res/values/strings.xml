@@ -55,6 +55,18 @@
     <string name="error_comment_failed">댓글을 등록하지 못했습니다: %1$s</string>
     <string name="error_load_post">게시물을 불러오지 못했습니다: %1$s</string>
 
+    <!-- 인터뷰핏 F2: 연습 회차 -->
+    <string name="btn_practice">모의면접 연습</string>
+    <string name="session_title">모의면접 연습</string>
+    <string name="session_question_label">질문</string>
+    <string name="session_next_question">다음 질문</string>
+    <string name="session_start">연습 시작</string>
+    <string name="session_stop">연습 종료</string>
+    <string name="session_status_idle">질문을 고르고 연습을 시작하세요.\n같은 계정으로 Edge(웹캠)를 실행해 두면 습관이 자동으로 기록됩니다.</string>
+    <string name="session_status_active">연습 #%1$d 진행 중 · 카메라를 보며 답변하세요</string>
+    <string name="error_session">연습 요청 실패: %1$s</string>
+    <string name="session_posts_title">연습 #%1$d 습관 기록</string>
+
     <!-- 업로드 -->
     <string name="upload_title">새 게시물</string>
     <string name="label_title">제목</string>

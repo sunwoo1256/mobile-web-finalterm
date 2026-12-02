@@ -36,6 +36,10 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".SessionActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <activity
             android:name=".UploadActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"

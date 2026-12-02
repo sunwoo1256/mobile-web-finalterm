@@ -26,9 +26,15 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 피드: 서버 게시물을 동기화해 카드 목록으로 보여준다 */
+/**
+ * 피드: 서버 게시물을 동기화해 카드 목록으로 보여준다.
+ * EXTRA_SESSION_ID를 받으면 그 연습 회차의 습관 게시물만 보여준다 (인터뷰핏 F2, ?session= 필터)
+ */
 public class MainActivity extends AppCompatActivity implements PostAdapter.Listener {
     private static final String TAG = "PhotoViewer";
+    public static final String EXTRA_SESSION_ID = "session_id";
+
+    private int sessionId = -1; // -1이면 전체 피드
 
     TextView textView;
     RecyclerView recyclerView;
@@ -59,6 +65,15 @@ public class MainActivity extends AppCompatActivity implements PostAdapter.Liste
         setContentView(R.layout.activity_main);
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        sessionId = getIntent().getIntExtra(EXTRA_SESSION_ID, -1);
+        if (sessionId > 0) {
+            // 연습 회차 기록 화면: 제목을 바꾸고 뒤로 가기를 달고, 게시·연습 버튼은 숨긴다
+            toolbar.setTitle(getString(R.string.session_posts_title, sessionId));
+            toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
+            toolbar.setNavigationOnClickListener(v -> finish());
+            findViewById(R.id.fabUpload).setVisibility(View.GONE);
+            findViewById(R.id.fabPractice).setVisibility(View.GONE);
+        }
         toolbar.setSubtitle(getString(R.string.toolbar_subtitle, ApiConfig.getUsername(this),
                 ApiConfig.serverLabel(ApiConfig.getBaseUrl(this))));
         toolbar.setOnMenuItemClickListener(item -> {
@@ -96,7 +111,12 @@ public class MainActivity extends AppCompatActivity implements PostAdapter.Liste
         swipeRefresh.setRefreshing(true);
         textView.setText(R.string.text_syncing);
         taskDownload = new CloadImage(ApiConfig.getBaseUrl(this), ApiConfig.getToken(this));
-        taskDownload.execute(ApiConfig.POSTS_PATH);
+        taskDownload.execute(sessionId > 0 ? ApiConfig.POSTS_PATH + "?session=" + sessionId : ApiConfig.POSTS_PATH);
+    }
+
+    /** 인터뷰핏 F2: 모의면접 연습 화면 (FAB) */
+    public void onClickPractice(View v) {
+        startActivity(new Intent(this, SessionActivity.class));
     }
 
     /** 새로운 이미지 게시 (FAB) */
