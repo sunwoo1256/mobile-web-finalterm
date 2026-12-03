@@ -343,5 +343,7 @@ python detect.py --source 0
 | PATCH | `/api_root/sessions/<id>/` | 연습 종료 (앱은 같은 동작의 `POST /api_root/sessions/<id>/end/` 사용) |
 | GET | `/api_root/sessions/active/` | 진행 중 회차 1개, 없으면 `204` (Edge가 주기적으로 조회) |
 | GET | `/api_root/sessions/` | 본인 연습 회차 목록 (최신순, 회차별 `post_count`). 남의 회차는 404 |
+| GET | `/api_root/sessions/<id>/report/` | 인터뷰핏 F3: 회차 리포트 (습관별 횟수, 총 횟수, 연습 시간(분), 분당 습관 횟수, 직전 회차 값과 증감률. 첫 회차면 비교 값 `null`) |
+| GET | `/api_root/sessions/trend/?limit=10` | 끝난 회차 최근 N개(1~50)의 회차 번호와 분당 습관 횟수 (오래된 순) |
 
 앱의 로그인·좋아요·댓글·조회수·삭제 기능은 공통평가 01에서 구현한 것을 그대로 사용한다.
