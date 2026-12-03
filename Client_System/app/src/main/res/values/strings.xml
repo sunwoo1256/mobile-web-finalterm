@@ -21,14 +21,13 @@
 
     <!-- 메인(피드) -->
     <string name="btn_download">동기화</string>
-    <string name="btn_upload">새로운 이미지 게시</string>
     <string name="action_logout">로그아웃</string>
     <string name="text_initial">동기화 버튼을 눌러 이미지를 불러오세요.</string>
     <string name="text_syncing">동기화 중...</string>
     <string name="text_load_success">이미지 로드 성공! · 게시물 %1$d개</string>
     <string name="text_no_images">불러올 이미지가 없습니다.</string>
     <string name="empty_title">아직 게시물이 없어요</string>
-    <string name="empty_message">오른쪽 아래 버튼으로 첫 사진을 올려보세요</string>
+    <string name="empty_message">아래 \'새 게시물\'로 첫 사진을 올려보세요</string>
     <string name="toolbar_subtitle">\@%1$s · %2$s</string>
     <string name="image_description">게시물 이미지</string>
     <string name="more_options">더보기</string>
@@ -67,6 +66,8 @@
     <string name="session_posts_title">연습 #%1$d 습관 기록</string>
     <string name="btn_practice_history">연습 기록</string>
     <string name="btn_new_practice">새 연습</string>
+    <string name="btn_start_practice">연습 시작</string>
+    <string name="btn_new_post">새 게시물</string>
     <string name="session_list_title">연습 기록</string>
     <string name="session_list_summary">연습 %1$d회</string>
     <string name="session_list_empty_title">아직 연습 기록이 없어요</string>

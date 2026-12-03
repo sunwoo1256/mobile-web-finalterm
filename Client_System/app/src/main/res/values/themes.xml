@@ -76,6 +76,27 @@
         <item name="tint">?attr/colorOnSurface</item>
     </style>
 
+    <!-- 인터뷰핏 하단 바 칸 (아이콘 + 이름, 세 칸 같은 너비) -->
+    <style name="Widget.InterviewFit.BottomItem" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.InterviewFit.BottomLabel" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelMedium</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
     <style name="Widget.PhotoBlog.Avatar" parent="">
         <item name="android:background">@drawable/bg_avatar</item>
         <item name="android:gravity">center</item>

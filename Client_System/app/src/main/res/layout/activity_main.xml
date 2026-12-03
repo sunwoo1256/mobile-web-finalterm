@@ -47,7 +47,7 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:paddingTop="4dp"
-            android:paddingBottom="104dp" />
+            android:paddingBottom="112dp" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <!-- 게시물이 없을 때 -->
@@ -84,33 +84,77 @@
             android:textAppearance="@style/TextAppearance.PhotoBlog.Subtitle" />
     </LinearLayout>
 
-    <!-- 인터뷰핏 F2: 연습 기록(회차 목록) 진입 -->
-    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-        android:id="@+id/fabPractice"
-        android:layout_width="wrap_content"
+    <!-- 인터뷰핏: 하단 바 (연습 기록 · 연습 시작 · 새 게시물) -->
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="20dp"
-        android:onClick="onClickPractice"
-        android:text="@string/btn_practice_history"
-        android:textStyle="bold"
-        app:backgroundTint="?attr/colorSecondary"
-        app:icon="@drawable/ic_history"
-        app:iconTint="?attr/colorOnSecondary"
-        android:textColor="?attr/colorOnSecondary" />
+        android:layout_gravity="bottom"
+        android:background="?attr/colorSurfaceContainer"
+        android:baselineAligned="false"
+        android:elevation="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="8dp">
 
-    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-        android:id="@+id/fabUpload"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="20dp"
-        android:onClick="onClickUpload"
-        android:text="@string/btn_upload"
-        android:textStyle="bold"
-        app:backgroundTint="?attr/colorPrimary"
-        app:icon="@drawable/ic_add"
-        app:iconTint="?attr/colorOnPrimary"
-        android:textColor="?attr/colorOnPrimary" />
+        <LinearLayout
+            android:id="@+id/navHistory"
+            style="@style/Widget.InterviewFit.BottomItem"
+            android:onClick="onClickHistory">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_history"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                style="@style/Widget.InterviewFit.BottomLabel"
+                android:text="@string/btn_practice_history" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navStart"
+            style="@style/Widget.InterviewFit.BottomItem"
+            android:onClick="onClickStartPractice">
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/fabStart"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/btn_start_practice"
+                android:onClick="onClickStartPractice"
+                android:src="@drawable/ic_play"
+                app:backgroundTint="?attr/colorPrimary"
+                app:elevation="2dp"
+                app:fabSize="normal"
+                app:tint="?attr/colorOnPrimary" />
+
+            <TextView
+                style="@style/Widget.InterviewFit.BottomLabel"
+                android:text="@string/btn_start_practice"
+                android:textColor="?attr/colorPrimary"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navUpload"
+            style="@style/Widget.InterviewFit.BottomItem"
+            android:onClick="onClickUpload">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_add"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                style="@style/Widget.InterviewFit.BottomLabel"
+                android:text="@string/btn_new_post" />
+        </LinearLayout>
+    </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

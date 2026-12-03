@@ -71,8 +71,7 @@ public class MainActivity extends AppCompatActivity implements PostAdapter.Liste
             toolbar.setTitle(getString(R.string.session_posts_title, sessionId));
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
             toolbar.setNavigationOnClickListener(v -> finish());
-            findViewById(R.id.fabUpload).setVisibility(View.GONE);
-            findViewById(R.id.fabPractice).setVisibility(View.GONE);
+            findViewById(R.id.bottomBar).setVisibility(View.GONE);
         }
         toolbar.setSubtitle(getString(R.string.toolbar_subtitle, ApiConfig.getUsername(this),
                 ApiConfig.serverLabel(ApiConfig.getBaseUrl(this))));
@@ -114,12 +113,17 @@ public class MainActivity extends AppCompatActivity implements PostAdapter.Liste
         taskDownload.execute(sessionId > 0 ? ApiConfig.POSTS_PATH + "?session=" + sessionId : ApiConfig.POSTS_PATH);
     }
 
-    /** 인터뷰핏 F2: 연습 기록(회차 목록) 화면 (FAB) */
-    public void onClickPractice(View v) {
+    /** 인터뷰핏 F2: 연습 기록(회차 목록) 화면 (하단 바 왼쪽) */
+    public void onClickHistory(View v) {
         startActivity(new Intent(this, SessionListActivity.class));
     }
 
-    /** 새로운 이미지 게시 (FAB) */
+    /** 인터뷰핏 F2: 모의면접 연습 화면 (하단 바 가운데). 진행 중인 회차가 있으면 그 화면이 이어서 열린다 */
+    public void onClickStartPractice(View v) {
+        startActivity(new Intent(this, SessionActivity.class));
+    }
+
+    /** 새로운 이미지 게시 (하단 바 오른쪽) */
     public void onClickUpload(View v) {
         uploadLauncher.launch(new Intent(this, UploadActivity.class));
     }
