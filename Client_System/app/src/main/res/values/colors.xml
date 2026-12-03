@@ -9,6 +9,10 @@
     <color name="gradient_end">#FFF77737</color>
     <color name="heart">#FFED4956</color>
 
+    <!-- 인터뷰핏 F3 리포트: 습관이 줄면 초록(좋아짐), 늘면 빨강(나빠짐) -->
+    <color name="report_better">#FF15803D</color>
+    <color name="report_worse">#FFDC2626</color>
+
     <color name="brand_primary">#FFE1306C</color>
     <color name="brand_on_primary">#FFFFFFFF</color>
     <color name="brand_primary_container">#FFFFD9E2</color>

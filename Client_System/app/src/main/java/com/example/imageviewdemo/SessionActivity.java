@@ -20,7 +20,7 @@ import org.json.JSONObject;
  * 인터뷰핏 F2: 모의면접 연습 화면.
  * 질문 카드(무작위, "다음 질문"), 경과 시간, 연습 시작·종료.
  * 시작하면 서버에 연습 회차가 생기고, 같은 계정으로 실행 중인 Edge가 그 회차에 습관을 기록한다.
- * 종료하면 그 회차의 습관 기록 화면으로 이동한다.
+ * 종료하면 그 회차의 리포트 화면(F3)으로 이동한다.
  */
 public class SessionActivity extends AppCompatActivity {
     private final Questions questions = new Questions();
@@ -99,9 +99,8 @@ public class SessionActivity extends AppCompatActivity {
                 return;
             }
             timer.stop();
-            // 단계 7 리포트 화면 전까지는 그 회차의 습관 게시물 목록으로 이동한다
-            startActivity(new Intent(this, MainActivity.class)
-                    .putExtra(MainActivity.EXTRA_SESSION_ID, session.id));
+            startActivity(new Intent(this, ReportActivity.class)
+                    .putExtra(ReportActivity.EXTRA_SESSION_ID, session.id));
             finish();
         });
     }

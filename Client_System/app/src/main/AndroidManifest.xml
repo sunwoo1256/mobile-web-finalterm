@@ -36,6 +36,11 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:parentActivityName=".SessionListActivity"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".SessionListActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"

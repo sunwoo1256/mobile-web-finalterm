@@ -63,7 +63,6 @@
     <string name="session_status_idle">질문을 고르고 연습을 시작하세요.\n같은 계정으로 Edge(웹캠)를 실행해 두면 습관이 자동으로 기록됩니다.</string>
     <string name="session_status_active">연습 #%1$d 진행 중 · 카메라를 보며 답변하세요</string>
     <string name="error_session">연습 요청 실패: %1$s</string>
-    <string name="session_posts_title">연습 #%1$d 습관 기록</string>
     <string name="btn_practice_history">연습 기록</string>
     <string name="btn_new_practice">새 연습</string>
     <string name="btn_start_practice">연습 시작</string>
@@ -78,6 +77,24 @@
     <string name="session_meta">%1$s · %2$s</string>
     <string name="session_habits">습관 %1$d건</string>
     <string name="session_habits_none">습관 없음</string>
+
+    <!-- 인터뷰핏 F3: 리포트 -->
+    <string name="report_title">연습 #%1$d 리포트</string>
+    <string name="report_total_label">습관 횟수</string>
+    <string name="report_per_minute_label">분당 습관 횟수</string>
+    <string name="report_count">%1$d회</string>
+    <string name="report_compare">직전 연습 #%1$d 대비 분당 %2$s → %3$s (%4$s)</string>
+    <string name="report_first_session">첫 연습이라 비교할 직전 회차가 없어요</string>
+    <string name="report_habits_title">습관별 횟수</string>
+    <string name="report_diff">직전 대비 %1$s</string>
+    <string name="report_no_previous_short">직전 기록 없음</string>
+    <string name="report_trend_title">회차별 분당 습관 횟수</string>
+    <string name="report_trend_hint">최근 끝난 연습 10회까지 보여요. 막대가 낮아질수록 좋아진 것이고, 진한 막대가 이번 연습이에요.</string>
+    <string name="report_trend_empty">아직 끝난 연습이 없어요</string>
+    <string name="report_moments_title">습관 순간</string>
+    <string name="report_moments_count">습관 순간 (%1$d)</string>
+    <string name="report_moments_empty">이번 연습에서는 감지된 습관이 없어요</string>
+    <string name="error_report">리포트를 불러오지 못했습니다: %1$s</string>
 
     <!-- 업로드 -->
     <string name="upload_title">새 게시물</string>

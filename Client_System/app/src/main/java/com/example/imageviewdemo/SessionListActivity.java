@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * 인터뷰핏 F2: 내 연습 회차 목록 (GET /api_root/sessions/, 최신순).
- * 끝난 회차를 누르면 그 회차의 습관 게시물(?session=), 진행 중인 회차를 누르면 연습 화면으로 간다.
+ * 끝난 회차를 누르면 그 회차의 리포트(F3), 진행 중인 회차를 누르면 연습 화면으로 간다.
  */
 public class SessionListActivity extends AppCompatActivity implements SessionAdapter.Listener {
     private SwipeRefreshLayout swipeRefresh;
@@ -98,8 +98,8 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         if (session.active) {
             startActivity(new Intent(this, SessionActivity.class)); // 진행 중이면 이어서 (종료 버튼)
         } else {
-            startActivity(new Intent(this, MainActivity.class)
-                    .putExtra(MainActivity.EXTRA_SESSION_ID, session.id));
+            startActivity(new Intent(this, ReportActivity.class)
+                    .putExtra(ReportActivity.EXTRA_SESSION_ID, session.id));
         }
     }
 }
