@@ -258,13 +258,14 @@ class ChangeDetection:
         print(f"[Habit {stamp}] {label}: {message}", flush=True)
 
     def send_habit(self, event, kp, confirmed_at):
-        """끝난 습관 하나를 게시한다. 제목 예: [시선 이탈] 7.4s · 1234
+        """끝난 습관 하나를 게시한다. 제목 예: [연습 #3] [시선 이탈] 7.4s · 1234 (회차가 없으면 앞부분 생략)
 
         게시 시각(created_date)은 사진을 찍은 확정 순간이다. 서버는 이 시각으로 연습 회차 안의
         게시물인지 확인하므로, 회차가 끝난 직후에 도착해도 연습 중에 생긴 습관이면 받아 준다.
         """
         label = HABIT_LABELS[event.habit]
-        self.title = f"[{label}] {event.duration:.1f}s" + (f" · {self.student_tag}" if self.student_tag else "")
+        prefix = f"[연습 #{self.session_id}] " if self.session_id is not None else ""
+        self.title = prefix + f"[{label}] {event.duration:.1f}s" + (f" · {self.student_tag}" if self.student_tag else "")
         self.text = f"{label} 습관이 {event.duration:.1f}초 동안 이어졌습니다."
         c = self.habit_config
         image = draw_upload_label(event.frame, event.habit, event.duration, kp, c.kp_conf, c.wrist_conf)

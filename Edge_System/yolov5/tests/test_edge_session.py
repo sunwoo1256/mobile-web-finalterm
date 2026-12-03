@@ -182,7 +182,7 @@ class SessionGatingTest(unittest.TestCase):
         out, _ = self.feed(5.0, kp=gaze_kp())
         self.feed(1.2)
         self.assertIn("연습 #7 시작", out)
-        self.assertEqual(self.queue.items, ["[시선 이탈] 5.0s · 1234"])
+        self.assertEqual(self.queue.items, ["[연습 #7] [시선 이탈] 5.0s · 1234"])
         self.assertEqual(self.queue.extras, [{"habit_type": "gaze_away", "duration_sec": 5.0, "session": 7}])
 
     def test_post_time_is_confirm_moment(self):
@@ -217,7 +217,7 @@ class SessionGatingTest(unittest.TestCase):
         self.feed(4.0, kp=gaze_kp())
         self.poller.session_id = None
         self.feed(0.2, kp=gaze_kp())
-        self.assertEqual(self.queue.items, ["[시선 이탈] 4.0s · 1234"])
+        self.assertEqual(self.queue.items, ["[연습 #7] [시선 이탈] 4.0s · 1234"])
         self.assertEqual(self.queue.extras[0]["session"], 7)
 
     def test_new_session_resets_tracker_and_baseline(self):
