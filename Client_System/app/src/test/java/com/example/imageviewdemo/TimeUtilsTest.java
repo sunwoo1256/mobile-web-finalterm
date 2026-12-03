@@ -19,6 +19,12 @@ public class TimeUtilsTest {
     }
 
     @Test
+    public void dateTimeUsesGivenZone() {
+        assertEquals("2026.12.04 00:56", TimeUtils.dateTime("2026-12-03T15:56:47.753815Z", SEOUL));
+        assertEquals("", TimeUtils.dateTime("", SEOUL));
+    }
+
+    @Test
     public void invalidTextReturnsMinusOneAndEmptyRelative() {
         assertEquals(-1, TimeUtils.parseIso("어제"));
         assertEquals(-1, TimeUtils.parseIso(null));

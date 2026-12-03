@@ -114,9 +114,9 @@ public class MainActivity extends AppCompatActivity implements PostAdapter.Liste
         taskDownload.execute(sessionId > 0 ? ApiConfig.POSTS_PATH + "?session=" + sessionId : ApiConfig.POSTS_PATH);
     }
 
-    /** 인터뷰핏 F2: 모의면접 연습 화면 (FAB) */
+    /** 인터뷰핏 F2: 연습 기록(회차 목록) 화면 (FAB) */
     public void onClickPractice(View v) {
-        startActivity(new Intent(this, SessionActivity.class));
+        startActivity(new Intent(this, SessionListActivity.class));
     }
 
     /** 새로운 이미지 게시 (FAB) */

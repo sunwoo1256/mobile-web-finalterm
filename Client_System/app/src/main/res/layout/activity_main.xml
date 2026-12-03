@@ -84,7 +84,7 @@
             android:textAppearance="@style/TextAppearance.PhotoBlog.Subtitle" />
     </LinearLayout>
 
-    <!-- 인터뷰핏 F2: 연습 화면 진입 -->
+    <!-- 인터뷰핏 F2: 연습 기록(회차 목록) 진입 -->
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/fabPractice"
         android:layout_width="wrap_content"
@@ -92,10 +92,10 @@
         android:layout_gravity="bottom|start"
         android:layout_margin="20dp"
         android:onClick="onClickPractice"
-        android:text="@string/btn_practice"
+        android:text="@string/btn_practice_history"
         android:textStyle="bold"
         app:backgroundTint="?attr/colorSecondary"
-        app:icon="@drawable/ic_play"
+        app:icon="@drawable/ic_history"
         app:iconTint="?attr/colorOnSecondary"
         android:textColor="?attr/colorOnSecondary" />
 

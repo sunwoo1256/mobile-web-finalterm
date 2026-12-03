@@ -45,6 +45,17 @@ public final class TimeUtils {
         return millis;
     }
 
+    /** ISO-8601 → "2026.12.04 00:56" (해당 시간대 기준). 형식이 맞지 않으면 "" */
+    public static String dateTime(String iso, TimeZone zone) {
+        long time = parseIso(iso);
+        if (time < 0) {
+            return "";
+        }
+        SimpleDateFormat format = new SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.KOREA);
+        format.setTimeZone(zone);
+        return format.format(new Date(time));
+    }
+
     public static String relative(String iso) {
         return relative(iso, System.currentTimeMillis(), TimeZone.getDefault());
     }

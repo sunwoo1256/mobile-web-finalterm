@@ -56,7 +56,6 @@
     <string name="error_load_post">게시물을 불러오지 못했습니다: %1$s</string>
 
     <!-- 인터뷰핏 F2: 연습 회차 -->
-    <string name="btn_practice">모의면접 연습</string>
     <string name="session_title">모의면접 연습</string>
     <string name="session_question_label">질문</string>
     <string name="session_next_question">다음 질문</string>
@@ -66,6 +65,18 @@
     <string name="session_status_active">연습 #%1$d 진행 중 · 카메라를 보며 답변하세요</string>
     <string name="error_session">연습 요청 실패: %1$s</string>
     <string name="session_posts_title">연습 #%1$d 습관 기록</string>
+    <string name="btn_practice_history">연습 기록</string>
+    <string name="btn_new_practice">새 연습</string>
+    <string name="session_list_title">연습 기록</string>
+    <string name="session_list_summary">연습 %1$d회</string>
+    <string name="session_list_empty_title">아직 연습 기록이 없어요</string>
+    <string name="session_list_empty_message">오른쪽 아래 \'새 연습\'으로 첫 모의면접을 시작해 보세요</string>
+    <string name="session_number">연습 #%1$d</string>
+    <string name="session_status_badge">진행 중</string>
+    <string name="session_no_question">(질문 없음)</string>
+    <string name="session_meta">%1$s · %2$s</string>
+    <string name="session_habits">습관 %1$d건</string>
+    <string name="session_habits_none">습관 없음</string>
 
     <!-- 업로드 -->
     <string name="upload_title">새 게시물</string>
