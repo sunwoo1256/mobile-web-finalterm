@@ -376,6 +376,141 @@ class PracticeSessionApiTest(TempMediaMixin, APITestCase):
                          status.HTTP_400_BAD_REQUEST)
 
 
+class SessionReportTest(APITestCase):
+    """F3: 회차 리포트 집계, 직전 회차 비교, 남의 회차 차단, 추이 정렬"""
+
+    def setUp(self):
+        self.user = User.objects.create_user('sunwoo', password='pw-12345!')
+        self.other = User.objects.create_user('other', password='pw-12345!')
+        self.client.force_authenticate(self.user)
+        self.t0 = timezone.now() - timedelta(days=1)
+
+    def make_session(self, start_min, length_min, habits=(), user=None, ended=True):
+        """t0 + start_min분에 시작해 length_min분 동안 연습한 회차와 습관 게시물들"""
+        user = user or self.user
+        started = self.t0 + timedelta(minutes=start_min)
+        session = PracticeSession.objects.create(
+            author=user, question=f'q{start_min}', started_at=started,
+            ended_at=started + timedelta(minutes=length_min) if ended else None)
+        for habit in habits:
+            Post.objects.create(author=user, title=habit, text='t', habit_type=habit, duration_sec=4.0,
+                                session=session, created_date=started)
+        return session
+
+    def report(self, session):
+        return self.client.get(f'{SESSIONS_URL}{session.id}/report/')
+
+    # ------------------------------------------------------------ 리포트 집계
+    def test_report_counts_each_habit(self):
+        s = self.make_session(0, 2, ['gaze_away', 'gaze_away', 'face_touch'])
+        body = self.report(s).json()
+        self.assertEqual(body['session']['id'], s.id)
+        self.assertEqual(body['counts'], {'gaze_away': 2, 'head_down': 0, 'face_touch': 1, 'phone': 0})
+        self.assertEqual(body['total'], 3)
+        self.assertEqual(body['minutes'], 2.0)
+        self.assertEqual(body['per_minute'], 1.5)
+
+    def test_posts_without_habit_are_not_counted(self):
+        s = self.make_session(0, 1, ['phone'])
+        Post.objects.create(author=self.user, title='upload', text='t', session=s)
+        self.assertEqual(self.report(s).json()['total'], 1)
+
+    def test_first_session_has_no_comparison(self):
+        body = self.report(self.make_session(0, 2, ['phone'])).json()
+        self.assertIsNone(body['previous'])
+        self.assertIsNone(body['change'])
+
+    def test_empty_session_has_zero_per_minute(self):
+        body = self.report(self.make_session(0, 3)).json()
+        self.assertEqual(body['total'], 0)
+        self.assertEqual(body['per_minute'], 0.0)
+
+    def test_active_session_uses_time_so_far(self):
+        s = PracticeSession.objects.create(author=self.user, started_at=timezone.now() - timedelta(minutes=2))
+        body = self.report(s).json()
+        self.assertTrue(body['session']['is_active'])
+        self.assertAlmostEqual(body['minutes'], 2.0, delta=0.1)
+
+    # ------------------------------------------------------------ 직전 회차 비교
+    def test_compares_with_previous_session(self):
+        self.make_session(0, 2, ['gaze_away'] * 3 + ['face_touch'])   # 4회 / 2분 = 2.0
+        s = self.make_session(10, 2, ['gaze_away', 'phone'])          # 2회 / 2분 = 1.0
+        body = self.report(s).json()
+        self.assertEqual(body['previous']['total'], 4)
+        self.assertEqual(body['previous']['per_minute'], 2.0)
+        self.assertEqual(body['change']['total'], -50.0)
+        self.assertEqual(body['change']['per_minute'], -50.0)
+        self.assertEqual(body['change']['counts'], {'gaze_away': -2, 'head_down': 0, 'face_touch': -1, 'phone': 1})
+
+    def test_previous_is_the_session_right_before(self):
+        first = self.make_session(0, 1, ['phone'])
+        second = self.make_session(10, 1, ['phone', 'phone'])
+        self.make_session(20, 1)
+        self.assertEqual(self.report(second).json()['previous']['id'], first.id)
+
+    def test_change_rate_is_null_when_previous_had_no_habits(self):
+        self.make_session(0, 2)
+        body = self.report(self.make_session(10, 2, ['phone'])).json()
+        self.assertEqual(body['previous']['total'], 0)
+        self.assertIsNone(body['change']['total'])
+        self.assertIsNone(body['change']['per_minute'])
+        self.assertEqual(body['change']['counts']['phone'], 1)
+
+    def test_other_users_session_is_not_previous(self):
+        self.make_session(0, 1, ['phone'], user=self.other)
+        self.assertIsNone(self.report(self.make_session(10, 1)).json()['previous'])
+
+    # ------------------------------------------------------------ 권한
+    def test_other_users_report_is_404(self):
+        s = self.make_session(0, 1, user=self.other)
+        self.assertEqual(self.report(s).status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_report_requires_login(self):
+        s = self.make_session(0, 1)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.report(s).status_code, status.HTTP_401_UNAUTHORIZED)
+
+    # ------------------------------------------------------------ 추이
+    def trend(self, query=''):
+        return self.client.get(f'{SESSIONS_URL}trend/{query}')
+
+    def test_trend_is_oldest_first_with_round_numbers(self):
+        a = self.make_session(0, 2, ['phone'] * 4)
+        b = self.make_session(10, 2, ['phone'] * 2)
+        c = self.make_session(20, 2, ['phone'])
+        body = self.trend().json()
+        self.assertEqual([r['id'] for r in body], [a.id, b.id, c.id])
+        self.assertEqual([r['round'] for r in body], [1, 2, 3])
+        self.assertEqual([r['per_minute'] for r in body], [2.0, 1.0, 0.5])
+        self.assertEqual(body[0]['total'], 4)
+        self.assertEqual(body[0]['minutes'], 2.0)
+
+    def test_trend_limit_keeps_latest(self):
+        sessions = [self.make_session(i * 10, 1) for i in range(5)]
+        body = self.trend('?limit=2').json()
+        self.assertEqual([r['id'] for r in body], [sessions[3].id, sessions[4].id])
+        self.assertEqual([r['round'] for r in body], [4, 5])
+
+    def test_trend_skips_active_and_other_users(self):
+        done = self.make_session(0, 1)
+        self.make_session(5, 1, user=self.other)
+        self.make_session(10, 0, ended=False)
+        self.assertEqual([r['id'] for r in self.trend().json()], [done.id])
+
+    def test_trend_counts_only_habit_posts(self):
+        s = self.make_session(0, 1, ['phone'])
+        Post.objects.create(author=self.user, title='upload', text='t', session=s)
+        self.assertEqual(self.trend().json()[0]['total'], 1)
+
+    def test_trend_invalid_limit_is_400(self):
+        for query in ('?limit=0', '?limit=abc', '?limit=51'):
+            self.assertEqual(self.trend(query).status_code, status.HTTP_400_BAD_REQUEST, query)
+
+    def test_trend_is_not_treated_as_session_id(self):
+        self.assertEqual(self.trend().status_code, status.HTTP_200_OK)
+        self.assertEqual(self.trend().json(), [])
+
+
 class OptionalPaginationTest(APITestCase):
     """?page= 가 없으면 기존처럼 배열, 있으면 페이지네이션 응답"""
 

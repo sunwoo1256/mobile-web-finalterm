@@ -10,6 +10,7 @@ from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .pagination import OptionalPageNumberPagination
+from .report import build_report, build_trend
 from rest_framework.exceptions import ValidationError
 from .serializers import CommentSerializer, PostSerializer, PracticeSessionSerializer
 
@@ -143,7 +144,11 @@ class SessionViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retr
     POST   /sessions/{id}/end/ 연습 종료 (앱용, PATCH와 같은 동작)
     GET    /sessions/active/   진행 중 회차 1개, 없으면 204
     GET    /sessions/          본인 회차 목록 (최신순, 회차별 게시물 수)
+    GET    /sessions/{id}/report/       F3 리포트: 습관별 횟수, 분당 횟수, 직전 회차 대비 증감
+    GET    /sessions/trend/?limit=10    F3 추이: 끝난 회차 최근 N개의 분당 습관 횟수 (오래된 순)
     """
+    TREND_DEFAULT = 10
+    TREND_MAX = 50
     serializer_class = PracticeSessionSerializer
     permission_classes = [permissions.IsAuthenticated]
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
@@ -178,6 +183,18 @@ class SessionViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Retr
         if session is None:
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(self.get_serializer(session).data)
+
+    @action(detail=True)
+    def report(self, request, pk=None):
+        session = self.get_object()  # 남의 회차면 404
+        return Response({'session': self.get_serializer(session).data, **build_report(session)})
+
+    @action(detail=False)
+    def trend(self, request):
+        raw = request.query_params.get('limit', str(self.TREND_DEFAULT))
+        if not raw.isdigit() or not 1 <= int(raw) <= self.TREND_MAX:
+            raise ValidationError({'limit': f'1~{self.TREND_MAX} 사이의 숫자여야 합니다.'})
+        return Response(build_trend(request.user, int(raw)))
 
 
 class CommentViewSet(mixins.RetrieveModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
