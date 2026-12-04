@@ -1,0 +1,11 @@
+인터뷰핏 (InterviewFit) - 모바일/웹서비스 프로젝트 기말
+
+서비스 URL (Django 웹 블로그): https://sunwoo.pythonanywhere.com/
+REST API: https://sunwoo.pythonanywhere.com/api_root/
+Git 저장소: https://github.com/sunwoo1256/mobile-web-finalterm
+
+조회용 계정 (웹 로그인, Android 앱 로그인 공용)
+- 아이디: test
+- 비밀번호: 1234
+
+앱 로그인 화면에서 서버를 "클라우드"로 선택한 뒤 위 계정으로 로그인합니다.
