@@ -42,11 +42,6 @@ Edge_System/yolov5/runs/
 CLAUDE.md
 TASK_*.md
 
-# 제출물 (보고서·url.txt는 저장소에 올리지 않는다. url.txt에는 조회용 계정이 들어 있음)
-url.txt
-FinalTerm*.pptx
-~$*.pptx
-
 # Word 편집 중 생기는 임시 파일
 ~$*.docx
 
